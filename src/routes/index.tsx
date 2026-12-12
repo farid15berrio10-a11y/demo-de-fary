@@ -21,7 +21,7 @@ const modules = [
   { to: "/inventario", title: "Inventario y Bodega", desc: "Repuestos, críticos y reservados", icon: Package },
   { to: "/rdop", title: "Inventarios RDOP", desc: "Capital, servicio y políticas de inventario", icon: ChartNoAxesCombined },
   { to: "/mantenimiento", title: "Mantenimiento", desc: "Incidencias, órdenes e historial", icon: Wrench },
-  { to: "/dashboard", title: "Dashboard Ejecutivo", desc: "Producción, ahorro y eficiencia", icon: LayoutDashboard },
+  { to: "/dashboard", title: "Dashboard Ejecutivo", desc: "Paros evitados, capital y servicio", icon: LayoutDashboard },
 ] as const;
 
 function Inicio() {

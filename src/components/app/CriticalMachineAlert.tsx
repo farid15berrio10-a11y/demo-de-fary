@@ -91,7 +91,7 @@ export function CriticalMachineAlert() {
     navigate({ to: "/despiece" });
   };
 
-  return (
+  const banner = (
     <div
       role="alert"
       aria-live="assertive"
@@ -161,5 +161,16 @@ export function CriticalMachineAlert() {
         </div>
       </div>
     </div>
+  );
+
+  if (pathname !== "/dashboard") return banner;
+  return (
+    <details className="border-b border-crit/25 bg-crit/5">
+      <summary className="cursor-pointer px-4 py-2 text-xs sm:px-6">
+        <strong className="text-crit">Alerta crítica simulada</strong> · {alertMachine.name} · Salud{" "}
+        {alertMachine.health}% <span className="ml-2 underline">Detalles y controles</span>
+      </summary>
+      {banner}
+    </details>
   );
 }
