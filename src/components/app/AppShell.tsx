@@ -1,5 +1,14 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Home, Boxes, LayoutDashboard, Network, Package, Wrench, Sparkles } from "lucide-react";
+import {
+  Home,
+  ChartNoAxesCombined,
+  Boxes,
+  LayoutDashboard,
+  Network,
+  Package,
+  Wrench,
+  Sparkles,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { useAppState } from "@/lib/store";
@@ -11,6 +20,7 @@ const nav = [
   { to: "/planta", label: "Explorador de Planta", icon: Boxes },
   { to: "/despiece", label: "Despiece y Cascada", icon: Network },
   { to: "/inventario", label: "Inventario y Bodega", icon: Package },
+  { to: "/rdop", label: "Inventarios RDOP", icon: ChartNoAxesCombined },
   { to: "/mantenimiento", label: "Mantenimiento", icon: Wrench },
   { to: "/dashboard", label: "Dashboard Ejecutivo", icon: LayoutDashboard },
 ] as const;

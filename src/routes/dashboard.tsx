@@ -1,5 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Button } from "@/components/ui/button";
 import { PageHeader, SubTabs } from "@/components/app/SubTabs";
 import { SectionTitle } from "@/components/app/Health";
 import { financial, fmtMoney, inventory, suppliers } from "@/lib/data";
@@ -36,7 +37,11 @@ function Dashboard() {
   const byCat = Object.entries(inventory.reduce<Record<string, number>>((a, i) => { a[i.category] = (a[i.category] ?? 0) + i.qty * i.unitCost + i.unitCost; return a; }, {})).map(([name, value]) => ({ name, value }));
   return (
     <div>
-      <PageHeader title="Dashboards Ejecutivos y Capital Optimizado" subtitle="Diciembre 2026 · todas las plantas" />
+      <PageHeader title="Dashboards Ejecutivos y Capital Optimizado" subtitle="Diciembre 2026 · todas las plantas">
+        <Button asChild variant="outline">
+          <Link to="/rdop">Comparar políticas RDOP</Link>
+        </Button>
+      </PageHeader>
       <div className="px-6"><SubTabs value={tab} onChange={(t) => navigate({ search: { tab: t } })} tabs={[{ id: "resumen", label: "Resumen" }, { id: "contraste", label: "Reactivo vs Predictivo" }, { id: "capital", label: "Capital y Proveedores" }]} /></div>
       <div className="space-y-5 p-6">
         {tab === "resumen" && (<>

@@ -15,6 +15,7 @@ import { Route as DespieceRouteImport } from './routes/despiece'
 import { Route as InventarioRouteImport } from './routes/inventario'
 import { Route as MantenimientoRouteImport } from './routes/mantenimiento'
 import { Route as PlantaRouteImport } from './routes/planta'
+import { Route as RdopRouteImport } from './routes/rdop'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -46,6 +47,11 @@ const PlantaRoute = PlantaRouteImport.update({
   path: '/planta',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RdopRoute = RdopRouteImport.update({
+  id: '/rdop',
+  path: '/rdop',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -54,6 +60,7 @@ export interface FileRoutesByFullPath {
   '/inventario': typeof InventarioRoute
   '/mantenimiento': typeof MantenimientoRoute
   '/planta': typeof PlantaRoute
+  '/rdop': typeof RdopRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -62,6 +69,7 @@ export interface FileRoutesByTo {
   '/inventario': typeof InventarioRoute
   '/mantenimiento': typeof MantenimientoRoute
   '/planta': typeof PlantaRoute
+  '/rdop': typeof RdopRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -71,6 +79,7 @@ export interface FileRoutesById {
   '/inventario': typeof InventarioRoute
   '/mantenimiento': typeof MantenimientoRoute
   '/planta': typeof PlantaRoute
+  '/rdop': typeof RdopRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -81,6 +90,7 @@ export interface FileRouteTypes {
     | '/inventario'
     | '/mantenimiento'
     | '/planta'
+    | '/rdop'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -89,6 +99,7 @@ export interface FileRouteTypes {
     | '/inventario'
     | '/mantenimiento'
     | '/planta'
+    | '/rdop'
   id:
     | '__root__'
     | '/'
@@ -97,6 +108,7 @@ export interface FileRouteTypes {
     | '/inventario'
     | '/mantenimiento'
     | '/planta'
+    | '/rdop'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -106,6 +118,7 @@ export interface RootRouteChildren {
   InventarioRoute: typeof InventarioRoute
   MantenimientoRoute: typeof MantenimientoRoute
   PlantaRoute: typeof PlantaRoute
+  RdopRoute: typeof RdopRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -152,6 +165,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlantaRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/rdop': {
+      id: '/rdop'
+      path: '/rdop'
+      fullPath: '/rdop'
+      preLoaderRoute: typeof RdopRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -162,6 +182,7 @@ const rootRouteChildren: RootRouteChildren = {
   InventarioRoute: InventarioRoute,
   MantenimientoRoute: MantenimientoRoute,
   PlantaRoute: PlantaRoute,
+  RdopRoute: RdopRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, Boxes, LayoutDashboard, Network, Package, Wrench } from "lucide-react";
+import { ArrowRight, ChartNoAxesCombined, Boxes, LayoutDashboard, Network, Package, Wrench } from "lucide-react";
 import { HealthBadge } from "@/components/app/Health";
 import { financial, fmtMoney, inventory, machines, tickets } from "@/lib/data";
 import { useAppState } from "@/lib/store";
@@ -19,6 +19,7 @@ const modules = [
   { to: "/planta", title: "Explorador de Planta", desc: "Modelo 3D, esquema y telemetría", icon: Boxes },
   { to: "/despiece", title: "Despiece y Cascada", desc: "Piezas, dependencias y predicción", icon: Network },
   { to: "/inventario", title: "Inventario y Bodega", desc: "Repuestos, críticos y reservados", icon: Package },
+  { to: "/rdop", title: "Inventarios RDOP", desc: "Capital, servicio y políticas de inventario", icon: ChartNoAxesCombined },
   { to: "/mantenimiento", title: "Mantenimiento", desc: "Incidencias, órdenes e historial", icon: Wrench },
   { to: "/dashboard", title: "Dashboard Ejecutivo", desc: "Producción, ahorro y eficiencia", icon: LayoutDashboard },
 ] as const;
@@ -46,6 +47,20 @@ function Inicio() {
           </div>
         ))}
       </div>
+
+      <Link
+        to="/rdop"
+        className="mt-5 flex items-center gap-4 rounded-lg border border-primary/20 bg-accent/60 p-5 transition-colors hover:bg-accent"
+      >
+        <ChartNoAxesCombined className="size-6 shrink-0 text-primary" />
+        <div className="flex-1">
+          <div className="font-semibold">Inventarios RDOP · Reto de bodegas</div>
+          <p className="mt-1 text-sm text-accent-foreground">
+            Compara tres políticas de inventario y explora 100 materiales del catálogo sintético.
+          </p>
+        </div>
+        <ArrowRight className="size-5 shrink-0 text-primary" />
+      </Link>
 
       <h2 className="mt-12 mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Requieren atención</h2>
       <ul className="divide-y rounded-lg border bg-card">

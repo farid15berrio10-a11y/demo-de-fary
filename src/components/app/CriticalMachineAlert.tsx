@@ -15,6 +15,8 @@ export function CriticalMachineAlert() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   const fleetCritical = machines.find((x) => x.plantId === plantId && x.health < 50);
+  // The independent RDOP simulation has no link to the plant's equipment.
+  const inRdop = pathname === "/rdop";
   const alertMachine = m.health < 50 ? m : (fleetCritical ?? null);
 
   const [dismissedId, setDismissedId] = useState<string | null>(null);
@@ -22,6 +24,10 @@ export function CriticalMachineAlert() {
   const lastNotifiedRef = useRef<string | null>(null);
 
   useEffect(() => {
+    if (inRdop) {
+      toast.dismiss("critical-machine-alert");
+      return;
+    }
     if (!alertMachine) return;
     if (lastNotifiedRef.current === alertMachine.id) return;
     lastNotifiedRef.current = alertMachine.id;
@@ -29,6 +35,7 @@ export function CriticalMachineAlert() {
 
     const isBS2950 = alertMachine.ref === "BS-2950";
     toast.error(`ALERTA CRÍTICA: ${alertMachine.name} (${alertMachine.health}%)`, {
+      id: "critical-machine-alert",
       description: isBS2950
         ? "Falla simulada en rodamiento SKF 6206-2RS1 · Vibración y temperatura elevadas."
         : `${alertMachine.location} · Pérdida estimada ${fmtMoney(alertMachine.lossPerHour)}/h.`,
@@ -62,9 +69,9 @@ export function CriticalMachineAlert() {
     return () => {
       cleanupUnlock?.();
     };
-  }, [alertMachine, navigate, setMachineId, setSelectedPartId]);
+  }, [inRdop, alertMachine, navigate, setMachineId, setSelectedPartId]);
 
-  if (!alertMachine || dismissedId === alertMachine.id) return null;
+  if (inRdop || !alertMachine || dismissedId === alertMachine.id) return null;
 
   const isBS2950 = alertMachine.ref === "BS-2950";
   const alreadyInDespiece = pathname.startsWith("/despiece");

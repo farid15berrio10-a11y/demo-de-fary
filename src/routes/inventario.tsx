@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { Search, Sparkles } from "lucide-react";
 import { HealthBadge, SectionTitle } from "@/components/app/Health";
@@ -48,6 +48,9 @@ function Inventario() {
   return (
     <div>
       <PageHeader title="INVENTARIO" subtitle="Repuestos de maquinaria por bodega, proveedor y criticidad">
+        <Button asChild variant="outline">
+          <Link to="/rdop" search={{ tab: "materiales" }}>Catálogo RDOP</Link>
+        </Button>
         <div className="rounded-lg border bg-card px-4 py-2">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Stock seleccionado</div>
           <div className="flex gap-4 font-mono text-sm"><span>{sel.length} ítems</span><span>{sel.reduce((a, i) => a + i.qty, 0)} uds</span><span>{fmtMoney(sel.reduce((a, i) => a + i.qty * i.unitCost, 0))}</span></div>
