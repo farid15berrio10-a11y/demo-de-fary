@@ -11,7 +11,12 @@ import {
 } from "lucide-react";
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 import { Pump3DViewer } from "@/components/app/Pump3DViewer";
-import { PumpDetailPanel } from "@/components/app/PumpDetailPanel";
+import {
+  PumpFaultMetersCard,
+  PumpPartFullDetailsGrid,
+  PumpPartsGridSelector,
+  PumpPartSummaryCard,
+} from "@/components/app/PumpDetailPanel";
 import {
   CreateFaultReportDialog,
   FaultReportsListDialog,
@@ -80,6 +85,13 @@ function Despiece() {
     }
   };
 
+  const handleSelectFromGrid = (id: PumpPartId | null) => {
+    setSelectedPartId(id);
+    if (id) {
+      setFocusRequest((prev) => ({ partId: id, seq: (prev?.seq ?? 0) + 1 }));
+    }
+  };
+
   const openReportFor = (partId: PumpPartId) => {
     setReportDefaultPart(partId);
     setReportModalOpen(true);
@@ -117,41 +129,76 @@ function Despiece() {
           ]}
         />
       </div>
-      <div className="grid gap-5 p-6 lg:grid-cols-[3fr_2fr]">
-        <div className="min-w-0 space-y-5">
-          {tab === "despiece" && (
-            <Pump3DViewer
-              selectedPartId={selectedPartId}
-              onSelectPart={setSelectedPartId}
-              focusRequest={focusRequest}
-              initialExploded={true}
-              height={520}
-              machineRef={m.ref}
-              machineName={m.name}
-              onConditionChange={setCondition}
-            />
-          )}
-          {tab === "cascada" && <Cascade m={m} />}
-          {tab === "ficha" && <Ficha m={m} />}
-          {tab === "prediccion" && <Prediccion m={m} />}
+
+      {tab === "despiece" ? (
+        <div className="space-y-5 p-6">
+          <div className="grid items-start gap-5 lg:grid-cols-[1.55fr_1fr]">
+            <div className="min-w-0 space-y-4">
+              <Pump3DViewer
+                selectedPartId={selectedPartId}
+                onSelectPart={setSelectedPartId}
+                focusRequest={focusRequest}
+                initialExploded={true}
+                height={470}
+                onConditionChange={setCondition}
+              />
+              <PumpPartsGridSelector
+                selectedPartId={selectedPartId}
+                onSelectPart={handleSelectFromGrid}
+              />
+            </div>
+
+            <aside className="space-y-4">
+              <LossCounter perHour={m.lossPerHour} />
+              <PumpFaultMetersCard
+                condition={condition}
+                openReportsCount={openCount}
+                onFocusBearing={() => focusPartInViewer(FAULT_PART)}
+                onOpenReportModal={openReportFor}
+                onOpenReportsList={() => {
+                  setCreatedFolio(null);
+                  setReportsListOpen(true);
+                }}
+              />
+              <PumpPartSummaryCard
+                selectedPartId={selectedPartId}
+                onFocusPart={focusPartInViewer}
+                onOpenReportModal={openReportFor}
+                onOpenProviders={openProviders}
+              />
+            </aside>
+          </div>
+
+          <PumpPartFullDetailsGrid selectedPartId={selectedPartId} />
         </div>
-        <aside className="space-y-4">
-          <LossCounter perHour={m.lossPerHour} />
-          <PumpDetailPanel
-            selectedPartId={selectedPartId}
-            onSelectPart={(id) => setSelectedPartId(id)}
-            onFocusPart={focusPartInViewer}
-            onOpenReportModal={openReportFor}
-            onOpenReportsList={() => {
-              setCreatedFolio(null);
-              setReportsListOpen(true);
-            }}
-            onOpenProviders={openProviders}
-            openReportsCount={openCount}
-            condition={condition}
-          />
-        </aside>
-      </div>
+      ) : (
+        <div className="grid items-start gap-5 p-6 lg:grid-cols-[3fr_2fr]">
+          <div className="min-w-0 space-y-5">
+            {tab === "cascada" && <Cascade m={m} />}
+            {tab === "ficha" && <Ficha m={m} />}
+            {tab === "prediccion" && <Prediccion m={m} />}
+          </div>
+          <aside className="space-y-4">
+            <LossCounter perHour={m.lossPerHour} />
+            <PumpFaultMetersCard
+              condition={condition}
+              openReportsCount={openCount}
+              onFocusBearing={() => focusPartInViewer(FAULT_PART)}
+              onOpenReportModal={openReportFor}
+              onOpenReportsList={() => {
+                setCreatedFolio(null);
+                setReportsListOpen(true);
+              }}
+            />
+            <PumpPartSummaryCard
+              selectedPartId={selectedPartId}
+              onFocusPart={focusPartInViewer}
+              onOpenReportModal={openReportFor}
+              onOpenProviders={openProviders}
+            />
+          </aside>
+        </div>
+      )}
 
       <CreateFaultReportDialog
         open={reportModalOpen}

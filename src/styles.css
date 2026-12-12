@@ -170,22 +170,23 @@
   background-size: 16px 16px;
 }
 
-/* Floating labels inside the dark Three.js Pump 3D viewer */
+/* Floating labels over the transparent Pump 3D canvas */
 .pump3d-label {
   position: absolute;
   transform: translate(-50%, -130%);
   pointer-events: auto;
   cursor: pointer;
   user-select: none;
-  background: rgba(2, 6, 23, 0.8);
-  border: 1px solid rgba(56, 189, 248, 0.45);
-  color: #e0f2fe;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(29, 78, 216, 0.5);
+  color: #f8fafc;
   font-family: var(--font-sans);
   font-size: 11px;
   font-weight: 600;
   padding: 3px 9px;
   border-radius: 999px;
   white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
@@ -196,7 +197,7 @@
   top: 100%;
   width: 1px;
   height: 11px;
-  background: rgba(56, 189, 248, 0.7);
+  background: rgba(15, 23, 42, 0.45);
 }
 
 .pump3d-label.is-active {

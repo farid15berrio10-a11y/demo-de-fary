@@ -64,14 +64,13 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   let height = Math.max(container.clientHeight, 320);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0d1522);
-  scene.fog = new THREE.Fog(0x0d1522, 18, 42);
 
   const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
   const startView = initialExploded ? VIEWS.explosion : VIEWS.general;
   camera.position.set(startView[0][0], startView[0][1], startView[0][2]);
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setClearColor(0x000000, 0);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(width, height);
   renderer.shadowMap.enabled = true;
@@ -745,48 +744,6 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
       for (const pz of [-0.95, 0.95]) {
         addMesh(baseGroup, cylY(0.22, 0.26, 0.14, 20), MAT.black, px, 0.07, pz, "base");
       }
-    }
-  }
-
-  /* ================= SUELO Y ENTORNO ================= */
-  {
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), std(0x111a29, 0.95, 0.05));
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    scene.add(floor);
-
-    const grid = new THREE.GridHelper(44, 44, 0x2b3b52, 0x1b283c);
-    grid.position.y = 0.012;
-    if (!Array.isArray(grid.material)) {
-      grid.material.transparent = true;
-      grid.material.opacity = 0.5;
-    }
-    scene.add(grid);
-
-    const lineMat = std(0xeab308, 0.8, 0.1);
-    const mkLine = (w: number, d: number, x: number, z: number) => {
-      const l = new THREE.Mesh(new THREE.BoxGeometry(w, 0.02, d), lineMat);
-      l.position.set(x, 0.015, z);
-      l.receiveShadow = true;
-      scene.add(l);
-    };
-    mkLine(10.4, 0.14, 0.3, 1.95);
-    mkLine(10.4, 0.14, 0.3, -1.95);
-    mkLine(0.14, 4.04, -4.9, 0);
-    mkLine(0.14, 4.04, 5.5, 0);
-
-    const rack = new THREE.Group();
-    scene.add(rack);
-    for (let i = 0; i < 3; i++) {
-      const p = new THREE.Mesh(cylX(0.16, 0.16, 16, 20), MAT.steelDark);
-      p.position.set(0, 1.1 + i * 0.5, -6.5);
-      p.castShadow = true;
-      rack.add(p);
-    }
-    for (const px of [-6, 0, 6]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.3, 0.18), MAT.steelDark);
-      post.position.set(px, 1.15, -6.5);
-      rack.add(post);
     }
   }
 
