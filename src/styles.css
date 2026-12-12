@@ -173,7 +173,8 @@
 /* Floating labels over the transparent Pump 3D canvas */
 .pump3d-label {
   position: absolute;
-  transform: translate(-50%, -130%);
+  top: 0;
+  left: 0;
   pointer-events: auto;
   cursor: pointer;
   user-select: none;

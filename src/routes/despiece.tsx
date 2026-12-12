@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore, type ComponentProps } from "react";
 import {
   ChevronDown,
   ChevronRight,
@@ -55,6 +55,33 @@ export const Route = createFileRoute("/despiece")({
   component: Despiece,
 });
 
+// Las lecturas de la simulación solo deben actualizar los medidores.
+function createConditionFeed() {
+  let snapshot: PumpConditionSnapshot = { vib: 7.6, tempBearing: 80, tempMotor: 82 };
+  const listeners = new Set<() => void>();
+  return {
+    read: () => snapshot,
+    publish(next: PumpConditionSnapshot) {
+      snapshot = next;
+      listeners.forEach((listener) => listener());
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
+
+function LiveFaultMeters({
+  condition,
+  ...props
+}: Omit<ComponentProps<typeof PumpFaultMetersCard>, "condition"> & {
+  condition: ReturnType<typeof createConditionFeed>;
+}) {
+  const snapshot = useSyncExternalStore(condition.subscribe, condition.read, condition.read);
+  return <PumpFaultMetersCard {...props} condition={snapshot} />;
+}
+
 function Despiece() {
   const tab = pickTab(Route.useSearch().tab, TABS);
   const navigate = Route.useNavigate();
@@ -65,11 +92,7 @@ function Despiece() {
   const [focusRequest, setFocusRequest] = useState<{ partId: PumpPartId; seq: number } | null>(
     null,
   );
-  const [condition, setCondition] = useState<PumpConditionSnapshot>({
-    vib: 7.6,
-    tempBearing: 80,
-    tempMotor: 82,
-  });
+  const [condition] = useState(createConditionFeed);
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [reportDefaultPart, setReportDefaultPart] = useState<PumpPartId>(FAULT_PART);
   const [reportsListOpen, setReportsListOpen] = useState(false);
@@ -140,7 +163,7 @@ function Despiece() {
                 focusRequest={focusRequest}
                 initialExploded={true}
                 height={470}
-                onConditionChange={setCondition}
+                onConditionChange={condition.publish}
               />
               <PumpPartsGridSelector
                 selectedPartId={selectedPartId}
@@ -150,7 +173,7 @@ function Despiece() {
 
             <aside className="space-y-4">
               <LossCounter perHour={m.lossPerHour} />
-              <PumpFaultMetersCard
+              <LiveFaultMeters
                 condition={condition}
                 openReportsCount={openCount}
                 onFocusBearing={() => focusPartInViewer(FAULT_PART)}
@@ -180,7 +203,7 @@ function Despiece() {
           </div>
           <aside className="space-y-4">
             <LossCounter perHour={m.lossPerHour} />
-            <PumpFaultMetersCard
+            <LiveFaultMeters
               condition={condition}
               openReportsCount={openCount}
               onFocusBearing={() => focusPartInViewer(FAULT_PART)}

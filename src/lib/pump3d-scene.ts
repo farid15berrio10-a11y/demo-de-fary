@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { FAULT_PART, NOMINAL_PUMP, type PumpPartId } from "./pump3d-data";
 
 export interface PumpConditionSnapshot {
@@ -69,7 +70,11 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   const startView = initialExploded ? VIEWS.explosion : VIEWS.general;
   camera.position.set(startView[0][0], startView[0][1], startView[0][2]);
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    alpha: true,
+    powerPreference: "high-performance",
+  });
   renderer.setClearColor(0x000000, 0);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(width, height);
@@ -83,7 +88,10 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   container.appendChild(renderer.domElement);
 
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+  const room = new RoomEnvironment();
+  const envTarget = pmrem.fromScene(room, 0.04);
+  room.dispose();
+  pmrem.dispose();
   scene.environment = envTarget.texture;
 
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -223,9 +231,6 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   const pumpGroup = new THREE.Group();
   scene.add(pumpGroup);
   const explodables: { obj: THREE.Group; base: THREE.Vector3; dir: THREE.Vector3 }[] = [];
-  const casingMeshes: THREE.Mesh[] = [];
-  const ejeMeshes: THREE.Mesh[] = [];
-  const acopleMeshes: THREE.Mesh[] = [];
   const rotatingAssemblies: THREE.Group[] = [];
 
   function makeAssembly(dir: [number, number, number], atCenterline = false) {
@@ -327,22 +332,11 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   /* ================= CARCASA VOLUTA ================= */
   const casingGroup = makeAssembly([-1.35, 0, 0]);
   {
-    const body = addMesh(
-      casingGroup,
-      cylX(1.05, 1.05, 0.95, 48),
-      MAT.casing,
-      -1.9,
-      CY,
-      0,
-      "carcasa",
-    );
-    casingMeshes.push(body);
+    addMesh(casingGroup, cylX(1.05, 1.05, 0.95, 48), MAT.casing, -1.9, CY, 0, "carcasa");
     const ringGeo = new THREE.TorusGeometry(0.88, 0.13, 14, 48);
     ringGeo.rotateY(Math.PI / 2);
-    const ring = addMesh(casingGroup, ringGeo, MAT.casing, -2.34, CY, 0, "carcasa");
-    casingMeshes.push(ring);
-    const back = addMesh(casingGroup, cylX(0.82, 0.82, 0.1), MAT.casing, -1.4, CY, 0, "carcasa");
-    casingMeshes.push(back);
+    addMesh(casingGroup, ringGeo, MAT.casing, -2.34, CY, 0, "carcasa");
+    addMesh(casingGroup, cylX(0.82, 0.82, 0.1), MAT.casing, -1.4, CY, 0, "carcasa");
     for (const zs of [-1, 1]) {
       addMesh(
         casingGroup,
@@ -429,7 +423,7 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
       0,
       "rodete",
     );
-    ejeMeshes.push(addMesh(impellerRot, cylX(0.14, 0.14, 0.85), MAT.steel, -1.3, 0, 0, "eje"));
+    addMesh(impellerRot, cylX(0.14, 0.14, 0.85), MAT.steel, -1.3, 0, 0, "eje");
   }
 
   /* ================= SELLO MECÁNICO ================= */
@@ -498,28 +492,20 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   couplingAssembly.add(couplingRot);
   rotatingAssemblies.push(couplingRot);
   {
-    ejeMeshes.push(addMesh(couplingRot, cylX(0.13, 0.13, 2.1), MAT.steel, 0.05, 0, 0, "eje"));
-    acopleMeshes.push(
-      addMesh(couplingRot, cylX(0.34, 0.34, 0.18), MAT.steelDark, 0.58, 0, 0, "acople"),
-    );
-    acopleMeshes.push(
-      addMesh(couplingRot, cylX(0.27, 0.27, 0.24), MAT.orange, 0.82, 0, 0, "acople"),
-    );
-    acopleMeshes.push(
-      addMesh(couplingRot, cylX(0.34, 0.34, 0.18), MAT.steelDark, 1.08, 0, 0, "acople"),
-    );
+    addMesh(couplingRot, cylX(0.13, 0.13, 2.1), MAT.steel, 0.05, 0, 0, "eje");
+    addMesh(couplingRot, cylX(0.34, 0.34, 0.18), MAT.steelDark, 0.58, 0, 0, "acople");
+    addMesh(couplingRot, cylX(0.27, 0.27, 0.24), MAT.orange, 0.82, 0, 0, "acople");
+    addMesh(couplingRot, cylX(0.34, 0.34, 0.18), MAT.steelDark, 1.08, 0, 0, "acople");
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
-      acopleMeshes.push(
-        addMesh(
-          couplingRot,
-          cylX(0.04, 0.04, 0.72, 10),
-          MAT.steel,
-          0.83,
-          Math.cos(a) * 0.24,
-          Math.sin(a) * 0.24,
-          "acople",
-        ),
+      addMesh(
+        couplingRot,
+        cylX(0.04, 0.04, 0.72, 10),
+        MAT.steel,
+        0.83,
+        Math.cos(a) * 0.24,
+        Math.sin(a) * 0.24,
+        "acople",
       );
     }
   }
@@ -616,7 +602,7 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   fanAssembly.add(fanRot);
   rotatingAssemblies.push(fanRot);
   {
-    ejeMeshes.push(addMesh(fanRot, cylX(0.13, 0.13, 1.1), MAT.steel, 1.25, 0, 0, "eje"));
+    addMesh(fanRot, cylX(0.13, 0.13, 1.1), MAT.steel, 1.25, 0, 0, "eje");
     addMesh(fanRot, cylX(0.22, 0.22, 0.28), MAT.steelDark, 3.82, 0, 0, "ventilador");
     for (let i = 0; i < 7; i++) {
       const pivot = new THREE.Group();
@@ -747,6 +733,58 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
     }
   }
 
+  // Una llamada de dibujo por material y pieza dentro de cada conjunto móvil.
+  // El vidrio y la carcasa de rayos X mantienen su orden de transparencia.
+  const batches = new Map<string, THREE.Mesh[]>();
+  pumpGroup.traverse((mesh) => {
+    if (!(mesh instanceof THREE.Mesh) || Array.isArray(mesh.material)) return;
+    if (mesh.material.transparent || mesh.material === MAT.casing) return;
+    const key = [
+      mesh.parent?.id,
+      mesh.userData["partId"],
+      mesh.material.id,
+      mesh.castShadow,
+      mesh.receiveShadow,
+    ].join("/");
+    const batch = batches.get(key) ?? [];
+    batch.push(mesh);
+    batches.set(key, batch);
+  });
+  for (const meshes of batches.values()) {
+    if (meshes.length < 2) continue;
+    const geometries = meshes.map((mesh) => {
+      mesh.updateMatrix();
+      return mesh.geometry.clone().applyMatrix4(mesh.matrix);
+    });
+    const merged = mergeGeometries(geometries);
+    geometries.forEach((g) => g.dispose());
+    if (!merged) continue;
+    const first = meshes[0]!;
+    const combined = new THREE.Mesh(merged, first.material);
+    combined.userData = first.userData;
+    combined.castShadow = first.castShadow;
+    combined.receiveShadow = first.receiveShadow;
+    first.parent!.add(combined);
+    for (const mesh of meshes) {
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+    }
+  }
+  batches.clear();
+
+  // Solo los grupos cambian de posición al rotar, vibrar o separar la bomba.
+  const partMeshes = new Map<PumpPartId, THREE.Mesh[]>();
+  pumpGroup.traverse((mesh) => {
+    if (!(mesh instanceof THREE.Mesh)) return;
+    mesh.updateMatrix();
+    mesh.matrixAutoUpdate = false;
+    mesh.geometry.computeBoundingBox();
+    const id = mesh.userData["partId"] as PumpPartId;
+    const part = partMeshes.get(id) ?? [];
+    part.push(mesh);
+    partMeshes.set(id, part);
+  });
+
   /* ================= PARTÍCULAS DE FLUJO ================= */
   const N_FLOW = 340;
   const flowPos = new Float32Array(N_FLOW * 3);
@@ -757,7 +795,10 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
     jitter: 0.8 + Math.random() * 0.45,
   }));
   const flowGeo = new THREE.BufferGeometry();
-  flowGeo.setAttribute("position", new THREE.BufferAttribute(flowPos, 3));
+  flowGeo.setAttribute(
+    "position",
+    new THREE.BufferAttribute(flowPos, 3).setUsage(THREE.DynamicDrawUsage),
+  );
   const flowMat = new THREE.PointsMaterial({
     color: 0x38bdf8,
     size: 0.075,
@@ -793,30 +834,18 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
     return out;
   }
 
-  const PART_OBJECTS: Record<PumpPartId, (THREE.Object3D | THREE.Mesh[])[]> = {
-    succion: [suctionGroup],
-    carcasa: [casingGroup],
-    descarga: [dischargeGroup],
-    rodete: [impellerRot],
-    eje: [ejeMeshes],
-    sello: [sealGroup],
-    rodamiento: [bearingGroup],
-    acople: [acopleMeshes],
-    guardia: [guardGroup],
-    motor: [motorGroup],
-    ventilador: [fanRot, fanCoverGroup],
-    terminal: [terminalGroup],
-    base: [baseGroup],
-  };
-
-  // ---------- Falla simulada: pulso rojo intermitente en rodamiento ----------
-  const faultMeshes: THREE.Mesh[] = [];
-  bearingGroup.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
-      obj.material = obj.material.clone();
-      faultMeshes.push(obj);
+  // Compartir el pulso solo entre materiales del rodamiento.
+  const faultMaterials = new Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial>();
+  for (const mesh of partMeshes.get(FAULT_PART) ?? []) {
+    const original = mesh.material as THREE.MeshStandardMaterial;
+    let material = faultMaterials.get(original);
+    if (!material) {
+      material = original.clone();
+      material.emissive.setHex(0xff2a00);
+      faultMaterials.set(original, material);
     }
-  });
+    mesh.material = material;
+  }
 
   // ---------- Etiquetas flotantes ----------
   const LABELS: {
@@ -893,21 +922,19 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   }
 
   const _v = new THREE.Vector3();
-  function updateLabels(show: boolean) {
-    labelsContainer.style.display = show ? "block" : "none";
-    if (!show) return;
+  labelsContainer.hidden = !initialLabels;
+  function updateLabels() {
+    if (labelsContainer.hidden) return;
     for (const l of LABELS) {
       if (!l.el) continue;
-      _v.copy(l.off);
-      l.obj.localToWorld(_v);
-      _v.project(camera);
-      if (_v.z > 1 || _v.x < -1.02 || _v.x > 1.02 || _v.y < -1.02 || _v.y > 1.02) {
-        l.el.style.display = "none";
-        continue;
-      }
-      l.el.style.display = "block";
-      l.el.style.left = `${(_v.x * 0.5 + 0.5) * width}px`;
-      l.el.style.top = `${(-_v.y * 0.5 + 0.5) * height}px`;
+      // El render ya actualizó las matrices del conjunto y de la cámara.
+      _v.copy(l.off).applyMatrix4(l.obj.matrixWorld).project(camera);
+      const hidden = _v.z > 1 || Math.abs(_v.x) > 1.02 || Math.abs(_v.y) > 1.02;
+      if (l.el.hidden !== hidden) l.el.hidden = hidden;
+      if (hidden) continue;
+      const x = (_v.x * 0.5 + 0.5) * width;
+      const y = (-_v.y * 0.5 + 0.5) * height;
+      l.el.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -130%)`;
     }
   }
 
@@ -918,9 +945,7 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
     rpmActual: 0,
     explode: initialExploded ? 1 : 0,
     explodeTarget: initialExploded ? 1 : 0,
-    xray: initialXray,
     showFlow: true,
-    showLabels: initialLabels,
     faultLevel: 1,
     vib: 0,
     tempMotor: 24,
@@ -929,7 +954,10 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   };
 
   let selectedId: PumpPartId | null = initialPartId;
-  let selectionHelper: THREE.Box3Helper | null = null;
+  const selectionHelper = new THREE.Box3Helper(new THREE.Box3(), 0xffa028);
+  if (!Array.isArray(selectionHelper.material)) selectionHelper.material.depthTest = false;
+  selectionHelper.renderOrder = 999;
+  scene.add(selectionHelper);
   let camAnim: {
     t: number;
     dur: number;
@@ -939,48 +967,24 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
     toTgt: THREE.Vector3;
   } | null = null;
 
-  function partBox(id: PumpPartId) {
-    const objs = PART_OBJECTS[id] || [];
-    const box = new THREE.Box3();
-    let empty = true;
-    const addObj = (o: THREE.Object3D) => {
-      const b = new THREE.Box3().setFromObject(o);
-      if (!b.isEmpty()) {
-        if (empty) box.copy(b);
-        else box.union(b);
-        empty = false;
-      }
-    };
-    for (const o of objs) {
-      if (Array.isArray(o)) o.forEach(addObj);
-      else addObj(o);
+  const meshBox = new THREE.Box3();
+  function partBox(id: PumpPartId, box: THREE.Box3) {
+    box.makeEmpty();
+    const meshes = partMeshes.get(id);
+    if (!meshes) return null;
+    for (const mesh of meshes) {
+      meshBox.copy(mesh.geometry.boundingBox!).applyMatrix4(mesh.matrixWorld);
+      box.union(meshBox);
     }
-    return empty ? null : box;
+    return box;
   }
 
-  function restoreHighlight() {
-    if (selectionHelper) {
-      scene.remove(selectionHelper);
-      selectionHelper.geometry.dispose();
-      if (Array.isArray(selectionHelper.material))
-        selectionHelper.material.forEach((m) => m.dispose());
-      else selectionHelper.material.dispose();
-      selectionHelper = null;
-    }
-  }
-
-  function applyHighlight() {
-    restoreHighlight();
+  // Three.js ya propagó la rotación y el desplazamiento de este cuadro.
+  scene.onBeforeRender = () => {
     if (!selectedId) return;
-    const box = partBox(selectedId);
-    if (!box) return;
-    selectionHelper = new THREE.Box3Helper(box, 0xffa028);
-    if (!Array.isArray(selectionHelper.material)) {
-      selectionHelper.material.depthTest = false;
-    }
-    selectionHelper.renderOrder = 999;
-    scene.add(selectionHelper);
-  }
+    partBox(selectedId, selectionHelper.box);
+    selectionHelper.updateMatrixWorld(true);
+  };
 
   function flyTo(pos: readonly [number, number, number], tgt: readonly [number, number, number]) {
     camAnim = {
@@ -994,7 +998,8 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   }
 
   function focusPart(id: PumpPartId) {
-    const box = partBox(id);
+    if (!inView) pumpGroup.updateMatrixWorld();
+    const box = partBox(id, new THREE.Box3());
     if (!box) return;
     const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
@@ -1009,7 +1014,7 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
 
   function selectPart(id: PumpPartId | null, opts: { focus?: boolean; notify?: boolean } = {}) {
     selectedId = id;
-    applyHighlight();
+    selectionHelper.visible = selectedId !== null;
     for (const l of LABELS) l.el?.classList.toggle("is-active", l.id === selectedId);
     if (opts.focus && id) focusPart(id);
     if (opts.notify) onSelectPart?.(id);
@@ -1023,16 +1028,11 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   }
 
   function setXray(on: boolean) {
-    state.xray = on;
-    restoreHighlight();
-    for (const m of casingMeshes) {
-      const mat = m.material as THREE.MeshStandardMaterial;
-      mat.transparent = on;
-      mat.opacity = on ? 0.28 : 1;
-      mat.depthWrite = !on;
-      mat.needsUpdate = true;
-    }
-    applyHighlight();
+    if (MAT.casing.transparent === on) return;
+    MAT.casing.transparent = on;
+    MAT.casing.opacity = on ? 0.28 : 1;
+    MAT.casing.depthWrite = !on;
+    MAT.casing.needsUpdate = true;
   }
 
   // ---------- Interacción con puntero ----------
@@ -1090,6 +1090,16 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   });
   resizeObserver.observe(container);
 
+  // Al desplazarse fuera del visor, las lecturas siguen activas sin dibujar en la GPU.
+  let inView = true;
+  const visibilityObserver =
+    typeof IntersectionObserver === "undefined"
+      ? null
+      : new IntersectionObserver((entries) => {
+          inView = entries.at(-1)?.isIntersecting ?? true;
+        });
+  visibilityObserver?.observe(container);
+
   // ---------- Condición simulada ----------
   function updateCondition(dt: number) {
     const r = state.rpmActual / NOMINAL_PUMP.rpm;
@@ -1111,7 +1121,8 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   }
 
   // ---------- Bucle de animación ----------
-  const clock = new THREE.Clock();
+  let previousTime: number | null = null;
+  let t = 0;
   const _fp = new THREE.Vector3();
   let teleAcc = 0;
   let firstFrame = true;
@@ -1123,12 +1134,13 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   selectPart(initialPartId, { focus: false, notify: false });
   updateCondition(0.1);
 
-  function animate() {
+  function animate(now: number) {
     if (disposed) return;
     rafId = requestAnimationFrame(animate);
-
-    const dt = Math.min(clock.getDelta(), 0.1);
-    const t = clock.elapsedTime;
+    const dt =
+      previousTime === null ? 0 : THREE.MathUtils.clamp((now - previousTime) / 1000, 0, 0.1);
+    previousTime = now;
+    t += dt;
 
     const target = state.on ? state.rpmTargetManual : 0;
     state.rpmActual += (target - state.rpmActual) * (1 - Math.exp(-dt / 0.75));
@@ -1164,17 +1176,8 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
     }
 
     const pulse = (Math.sin(t * 4.2) + 1) / 2;
-    for (const m of faultMeshes) {
-      const mt = m.material as THREE.MeshStandardMaterial;
-      if (mt && mt.emissive) {
-        mt.emissive.setHex(0xff2a00);
-        mt.emissiveIntensity = 0.12 + pulse * 1.5;
-      }
-    }
-
-    if (selectionHelper && selectedId) {
-      const b = partBox(selectedId);
-      if (b) selectionHelper.box.copy(b);
+    for (const material of faultMaterials.values()) {
+      material.emissiveIntensity = 0.12 + pulse * 1.5;
     }
 
     if (Math.abs(state.explode - state.explodeTarget) > 0.0005) {
@@ -1197,8 +1200,9 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
     }
 
     controls.update();
+    if (!inView && !firstFrame) return;
     renderer.render(scene, camera);
-    updateLabels(state.showLabels);
+    updateLabels();
 
     if (firstFrame) {
       firstFrame = false;
@@ -1206,7 +1210,7 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
     }
   }
 
-  animate();
+  animate(performance.now());
 
   return {
     selectPart(id, opts = {}) {
@@ -1224,17 +1228,18 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
     },
     setXray,
     setShowLabels(show) {
-      state.showLabels = show;
-      updateLabels(show);
+      labelsContainer.hidden = !show;
+      updateLabels();
     },
     dispose() {
       disposed = true;
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
+      visibilityObserver?.disconnect();
       controls.removeEventListener("start", onControlsStart);
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
-      restoreHighlight();
+      selectionHelper.dispose();
       controls.dispose();
       labelsContainer.innerHTML = "";
 
@@ -1254,7 +1259,7 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
         m.dispose();
       });
       envTarget.dispose();
-      pmrem.dispose();
+      key.shadow.dispose();
       renderer.dispose();
       renderer.domElement.remove();
     },
