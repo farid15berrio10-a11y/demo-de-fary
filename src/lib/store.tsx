@@ -1,10 +1,18 @@
 import { createContext, useContext, useMemo, useState, type ReactNode, type Context } from "react";
 import { machines, plants } from "./data";
+import { FAULT_PART, type PumpPartId } from "./pump3d-data";
 
 interface Ctx {
-  plantId: string; setPlantId: (id: string) => void;
-  machineId: string; setMachineId: (id: string) => void;
-  providerOpen: boolean; providerContext: string; openProviders: (context: string) => void; closeProviders: () => void;
+  plantId: string;
+  setPlantId: (id: string) => void;
+  machineId: string;
+  setMachineId: (id: string) => void;
+  selectedPartId: PumpPartId | null;
+  setSelectedPartId: (id: PumpPartId | null) => void;
+  providerOpen: boolean;
+  providerContext: string;
+  openProviders: (context: string) => void;
+  closeProviders: () => void;
 }
 // Keep one context instance across hot reloads so the provider and hooks always match.
 const g = globalThis as unknown as { __petroCtx?: Context<Ctx | null> };
@@ -13,16 +21,31 @@ const C = g.__petroCtx ?? (g.__petroCtx = createContext<Ctx | null>(null));
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const [plantId, setPlant] = useState(plants[0]?.id ?? "pa");
   const [machineId, setMachineId] = useState("m1");
+  const [selectedPartId, setSelectedPartId] = useState<PumpPartId | null>(FAULT_PART);
   const [providerOpen, setOpen] = useState(false);
   const [providerContext, setPC] = useState("");
-  const value = useMemo<Ctx>(() => ({
-    plantId,
-    setPlantId: (id) => { setPlant(id); const first = machines.find((m) => m.plantId === id); if (first) setMachineId(first.id); },
-    machineId, setMachineId,
-    providerOpen, providerContext,
-    openProviders: (c) => { setPC(c); setOpen(true); },
-    closeProviders: () => setOpen(false),
-  }), [plantId, machineId, providerOpen, providerContext]);
+  const value = useMemo<Ctx>(
+    () => ({
+      plantId,
+      setPlantId: (id) => {
+        setPlant(id);
+        const first = machines.find((m) => m.plantId === id);
+        if (first) setMachineId(first.id);
+      },
+      machineId,
+      setMachineId,
+      selectedPartId,
+      setSelectedPartId,
+      providerOpen,
+      providerContext,
+      openProviders: (c) => {
+        setPC(c);
+        setOpen(true);
+      },
+      closeProviders: () => setOpen(false),
+    }),
+    [plantId, machineId, selectedPartId, providerOpen, providerContext],
+  );
   return <C.Provider value={value}>{children}</C.Provider>;
 }
 
