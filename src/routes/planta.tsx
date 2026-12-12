@@ -1,3 +1,4 @@
+import { ModelPicker } from "@/components/app/ModelPicker";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { AlertTriangle, ArrowRight } from "lucide-react";
 import { HealthBadge, SectionTitle, healthText } from "@/components/app/Health";
@@ -94,6 +95,9 @@ function Explorer() {
         </Button>
       </div>
 
+      <div className="px-6 pt-4">
+        <ModelPicker />
+      </div>
       <div className="px-6 pt-2">
         <SubTabs
           value={tab}
@@ -120,9 +124,15 @@ function Explorer() {
 
             <div className="grid items-center gap-6 lg:grid-cols-[1fr_2.2fr_1fr]">
               <div className="hidden rounded-md border bg-card/80 p-4 text-center lg:block">
-                <TankSchematic className="mx-auto h-28 w-full text-muted-foreground/50" />
+                {m.type === "Motor" ? (
+                  <div className="grid h-28 place-items-center font-mono text-lg">
+                    400 V · 60 Hz
+                  </div>
+                ) : (
+                  <TankSchematic className="mx-auto h-28 w-full text-muted-foreground/50" />
+                )}
                 <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-                  Succión / Tanque previo
+                  {m.type === "Motor" ? "Alimentación simulada" : "Succión / Tanque previo"}
                 </div>
               </div>
 
@@ -143,7 +153,9 @@ function Explorer() {
                     <span className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide">
                       <AlertTriangle className="size-4 animate-pulse" />
                       ERROR ACTIVO ·{" "}
-                      {m.ref === "BS-2950" ? "RODAMIENTO SKF 6206-2RS1" : "FALLA CRÍTICA"}
+                      {m.ref === "BS-2950" || m.ref === "ACT-014"
+                        ? "RODAMIENTO SKF 6206-2RS1"
+                        : "FALLA CRÍTICA"}
                     </span>
                     <span className="font-mono text-xs font-semibold">Salud: {m.health}%</span>
                   </div>
@@ -205,9 +217,13 @@ function Explorer() {
               </button>
 
               <div className="hidden rounded-md border bg-card/80 p-4 text-center lg:block">
-                <ExchangerSchematic className="mx-auto h-28 w-full text-muted-foreground/50" />
+                {m.type === "Motor" ? (
+                  <PumpSchematic className="mx-auto h-28 w-full text-muted-foreground/50" />
+                ) : (
+                  <ExchangerSchematic className="mx-auto h-28 w-full text-muted-foreground/50" />
+                )}
                 <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-                  Descarga / Intercambiador
+                  {m.type === "Motor" ? "Bomba ACT-014" : "Descarga / Intercambiador"}
                 </div>
               </div>
             </div>

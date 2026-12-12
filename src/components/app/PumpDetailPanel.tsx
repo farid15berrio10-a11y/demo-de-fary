@@ -16,7 +16,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { FAULT_PART, PUMP_PART_INFO, PUMP_PARTS_ORDER, type PumpPartId } from "@/lib/pump3d-data";
+import { useModel } from "@/lib/model-catalog";
+import { FAULT_PART, type PumpPartId } from "@/lib/pump3d-data";
 import type { PumpConditionSnapshot } from "@/lib/pump3d-scene";
 import { cn } from "@/lib/utils";
 
@@ -33,18 +34,30 @@ export function PumpFaultMetersCard({
   onOpenReportModal: (partId: PumpPartId) => void;
   onOpenReportsList: () => void;
 }) {
+  const model = useModel();
+  const motor = model.ref === "ACT-012";
+  const temp = motor ? condition.tempMotor : condition.tempBearing;
   const vibPct = Math.min(100, Math.max(0, (condition.vib / 12) * 100));
-  const tempPct = Math.min(100, Math.max(0, ((condition.tempBearing - 20) / 80) * 100));
+  const tempPct = Math.min(100, Math.max(0, ((temp - 20) / 80) * 100));
 
   return (
-    <div className="rounded-lg border border-crit/40 bg-crit/5 p-4">
+    <div
+      className={cn(
+        "rounded-lg border p-4",
+        motor ? "border-ok/40 bg-ok/5" : "border-crit/40 bg-crit/5",
+      )}
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-start gap-2.5">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 animate-pulse text-crit" />
+          {!motor && <AlertTriangle className="mt-0.5 size-4 shrink-0 animate-pulse text-crit" />}
           <div>
-            <div className="text-sm font-semibold text-crit">Falla simulada activa</div>
+            <div className={cn("text-sm font-semibold", motor ? "text-ok" : "text-crit")}>
+              {motor ? "Sin falla simulada activa" : "Falla simulada activa"}
+            </div>
             <div className="text-xs text-muted-foreground">
-              Rodamiento del eje · Escenario de capacitación
+              {motor
+                ? "Motor ACT-012 · Operación simulada normal"
+                : `Rodamiento del eje · ${model.ref}`}
             </div>
           </div>
         </div>
@@ -80,10 +93,10 @@ export function PumpFaultMetersCard({
 
         <div>
           <div className="mb-1 flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">Temp. alojamiento (sim.)</span>
-            <strong className="font-mono text-foreground">
-              {Math.round(condition.tempBearing)} °C
-            </strong>
+            <span className="text-muted-foreground">
+              {motor ? "Temp. motor (sim.)" : "Temp. alojamiento (sim.)"}
+            </span>
+            <strong className="font-mono text-foreground">{Math.round(temp)} °C</strong>
           </div>
           <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
             <div
@@ -95,21 +108,27 @@ export function PumpFaultMetersCard({
       </div>
 
       <p className="mt-2.5 text-[11px] leading-relaxed text-muted-foreground">
-        Síntomas simulados (vibración y temperatura elevadas). No es un diagnóstico de un equipo
-        real; toda intervención corresponde a personal autorizado.
+        {motor
+          ? "La alerta del conjunto corresponde al rodamiento de la bomba ACT-014."
+          : "Vibración y temperatura elevadas en el escenario de capacitación. Las lecturas son simuladas."}
       </p>
 
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button type="button" size="sm" variant="destructive" onClick={onFocusBearing}>
-          <Crosshair className="size-3.5" /> Enfocar rodamiento
+        <Button
+          type="button"
+          size="sm"
+          variant={motor ? "default" : "destructive"}
+          onClick={onFocusBearing}
+        >
+          <Crosshair className="size-3.5" /> {motor ? "Enfocar motor" : "Enfocar rodamiento"}
         </Button>
         <Button
           type="button"
           size="sm"
           variant="outline"
-          onClick={() => onOpenReportModal(FAULT_PART)}
+          onClick={() => onOpenReportModal(model.primary)}
         >
-          Reportar esta falla
+          {motor ? "Reportar falla del motor" : "Reportar esta falla"}
         </Button>
       </div>
     </div>
@@ -123,10 +142,13 @@ export function PumpPartsGridSelector({
   selectedPartId: PumpPartId | null;
   onSelectPart: (id: PumpPartId | null) => void;
 }) {
+  const model = useModel();
   return (
     <div className="rounded-lg border bg-card p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <SectionTitle hint="13 piezas del modelo 3D">Selector rápido de componentes</SectionTitle>
+        <SectionTitle hint={`${model.parts.length} piezas del modelo 3D`}>
+          Selector rápido de componentes
+        </SectionTitle>
         <div className="w-full sm:w-64">
           <Select
             value={selectedPartId ?? "__none__"}
@@ -136,10 +158,10 @@ export function PumpPartsGridSelector({
               <SelectValue placeholder="— Selecciona una pieza —" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="__none__">— Bomba completa (sin selección) —</SelectItem>
-              {PUMP_PARTS_ORDER.map((id) => (
+              <SelectItem value="__none__">— Equipo completo (sin selección) —</SelectItem>
+              {model.parts.map((id) => (
                 <SelectItem key={id} value={id}>
-                  {PUMP_PART_INFO[id].title}
+                  {model.info[id].title}
                   {id === FAULT_PART ? " · FALLA" : ""}
                 </SelectItem>
               ))}
@@ -149,8 +171,8 @@ export function PumpPartsGridSelector({
       </div>
 
       <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 xl:grid-cols-4">
-        {PUMP_PARTS_ORDER.map((id) => {
-          const p = PUMP_PART_INFO[id];
+        {model.parts.map((id) => {
+          const p = model.info[id];
           const active = selectedPartId === id;
           const partFault = id === FAULT_PART;
           return (
@@ -194,7 +216,8 @@ export function PumpPartSummaryCard({
   onOpenReportModal: (partId: PumpPartId) => void;
   onOpenProviders: (context: string) => void;
 }) {
-  const info = selectedPartId ? PUMP_PART_INFO[selectedPartId] : null;
+  const model = useModel();
+  const info = selectedPartId ? model.info[selectedPartId] : null;
   const isFault = selectedPartId === FAULT_PART;
 
   return (
@@ -209,7 +232,7 @@ export function PumpPartSummaryCard({
       </div>
 
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <h3 className="text-base font-semibold">{info ? info.title : "Bomba completa"}</h3>
+        <h3 className="text-base font-semibold">{info ? info.title : "Equipo completo"}</h3>
         <span
           className={cn(
             "rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold",
@@ -258,7 +281,7 @@ export function PumpPartSummaryCard({
           type="button"
           size="sm"
           variant="outline"
-          onClick={() => onOpenReportModal(info?.id ?? FAULT_PART)}
+          onClick={() => onOpenReportModal(info?.id ?? model.primary)}
         >
           Reportar falla
         </Button>
@@ -266,7 +289,7 @@ export function PumpPartSummaryCard({
           type="button"
           size="sm"
           className="ml-auto"
-          onClick={() => onOpenProviders(info ? info.title : "Bomba BS-2950")}
+          onClick={() => onOpenProviders(info ? info.title : model.ref)}
         >
           <Sparkles className="size-3.5" /> Cotizar con IA
         </Button>
@@ -276,7 +299,8 @@ export function PumpPartSummaryCard({
 }
 
 export function PumpPartFullDetailsGrid({ selectedPartId }: { selectedPartId: PumpPartId | null }) {
-  const info = selectedPartId ? PUMP_PART_INFO[selectedPartId] : null;
+  const model = useModel();
+  const info = selectedPartId ? model.info[selectedPartId] : null;
 
   return (
     <div className="grid gap-5 lg:grid-cols-2">
@@ -297,8 +321,8 @@ export function PumpPartFullDetailsGrid({ selectedPartId }: { selectedPartId: Pu
             </dl>
           ) : (
             <p className="text-xs text-muted-foreground">
-              Selecciona cualquiera de las 13 piezas en el modelo 3D o en la barra de componentes
-              para ver sus especificaciones técnicas.
+              Selecciona una de las {model.parts.length} piezas en el modelo 3D o en la barra de
+              componentes para ver sus especificaciones técnicas.
             </p>
           )}
         </div>
@@ -369,15 +393,13 @@ export function PumpPartFullDetailsGrid({ selectedPartId }: { selectedPartId: Pu
                 </div>
               ))}
               <p className="text-[11px] leading-relaxed text-muted-foreground">
-                Consulta web: 11 dic 2026. Precios públicos en COP, sujetos a cambio; confirmar
-                precio, marca y stock con el proveedor antes de comprar.
+                Referencias del modelo original en COP. Confirma precio, marca y disponibilidad con
+                el proveedor.
               </p>
             </div>
           ) : (
             <p className="text-xs text-muted-foreground">
-              Sin información comercial verificada cargada para esta pieza. En esta demo, los
-              precios respaldados con fuente pública son los del rodamiento 6206 (ver la pieza
-              «Rodamiento del eje»).
+              No hay precios publicados en la ficha de esta pieza.
             </p>
           )}
         </div>
@@ -409,11 +431,18 @@ export function PumpPartFullDetailsGrid({ selectedPartId }: { selectedPartId: Pu
           )}
 
           <p className="mt-4 border-t border-dashed pt-3 text-[11px] leading-relaxed text-muted-foreground">
-            <strong className="text-foreground">Separación de datos (IOI):</strong> la condición, el
-            historial y los reportes de ejemplo son <b className="text-foreground">simulados</b>.
-            Los precios, proveedores y la ficha del rodamiento SKF 6206-2RS1 provienen de fuentes
-            públicas verificables enlazadas en cada ficha; confirmar precio y stock antes de
-            comprar.
+            La condición, el historial y los reportes de ejemplo son simulados. Las publicaciones
+            enlazadas son referencias comerciales y no acreditan compatibilidad.
+            {model.ref !== "BS-2950" && (
+              <a
+                className="ml-1 text-primary underline"
+                href="https://github.com/farid15berrio10-a11y/model-3d/blob/a6a2ef3/docs/FUENTES-Y-DATOS.md"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Fuentes del modelo ACT
+              </a>
+            )}
           </p>
         </div>
       </div>

@@ -112,6 +112,18 @@ export function MachineIcon({
   className?: string | undefined;
   faultActive?: boolean | undefined;
 }) {
+  if (type === "Motor")
+    return (
+      <svg viewBox="0 0 180 120" className={className}>
+        <path d="M22 100h145v8H22z M49 88v12h13V88 M121 88v12h13V88" {...S} />
+        <rect x="39" y="31" width="102" height="58" rx="8" {...S} />
+        <rect x="70" y="17" width="36" height="14" rx="2" {...S} />
+        <path d="M39 40H29v40h10M29 55H7v10h22M141 34h14q8 0 8 8v36q0 8-8 8h-14" {...S} />
+        {Array.from({ length: 8 }, (_, i) => (
+          <line key={i} x1="49" y1={39 + i * 6} x2="131" y2={39 + i * 6} {...S} />
+        ))}
+      </svg>
+    );
   if (type === "Separador" || type === "Tanque")
     return <TankSchematic className={className} faultActive={faultActive} />;
   if (type === "Intercambiador")

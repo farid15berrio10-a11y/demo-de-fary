@@ -1,5 +1,13 @@
-import { createContext, useContext, useMemo, useState, type ReactNode, type Context } from "react";
-import { machines, plants } from "./data";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+  type ReactNode,
+  type Context,
+} from "react";
+import { machines } from "./data";
 import { FAULT_PART, type PumpPartId } from "./pump3d-data";
 
 interface Ctx {
@@ -18,10 +26,26 @@ interface Ctx {
 const g = globalThis as unknown as { __petroCtx?: Context<Ctx | null> };
 const C = g.__petroCtx ?? (g.__petroCtx = createContext<Ctx | null>(null));
 
-export function AppStateProvider({ children }: { children: ReactNode }) {
-  const [plantId, setPlant] = useState(plants[0]?.id ?? "pa");
-  const [machineId, setMachineId] = useState("m1");
-  const [selectedPartId, setSelectedPartId] = useState<PumpPartId | null>(FAULT_PART);
+export function AppStateProvider({
+  children,
+  initialRef,
+}: {
+  children: ReactNode;
+  initialRef?: string | null;
+}) {
+  const initial = machines.find((machine) => machine.ref === initialRef) ?? machines[0]!;
+  const [plantId, setPlant] = useState(initial.plantId);
+  const [machineId, setMachine] = useState(initial.id);
+  const [selectedPartId, setSelectedPartId] = useState<PumpPartId | null>(
+    initial.ref === "ACT-012" ? "motor" : FAULT_PART,
+  );
+  const setMachineId = useCallback((id: string) => {
+    const machine = machines.find((m) => m.id === id);
+    if (!machine) return;
+    setPlant(machine.plantId);
+    setMachine(machine.id);
+    setSelectedPartId(machine.ref === "ACT-012" ? "motor" : FAULT_PART);
+  }, []);
   const [providerOpen, setOpen] = useState(false);
   const [providerContext, setPC] = useState("");
   const value = useMemo<Ctx>(
@@ -44,7 +68,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       },
       closeProviders: () => setOpen(false),
     }),
-    [plantId, machineId, selectedPartId, providerOpen, providerContext],
+    [plantId, machineId, selectedPartId, providerOpen, providerContext, setMachineId],
   );
   return <C.Provider value={value}>{children}</C.Provider>;
 }

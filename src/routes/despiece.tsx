@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState, useSyncExternalStore, type ComponentProps } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps } from "react";
 import {
   ChevronDown,
   ChevronRight,
@@ -26,7 +26,11 @@ import { HealthBadge, SectionTitle } from "@/components/app/Health";
 import { PageHeader, SubTabs } from "@/components/app/SubTabs";
 import { Button } from "@/components/ui/button";
 import { fmtMoney, machines, type Machine } from "@/lib/data";
-import { FAULT_PART, PUMP_PART_INFO, type PumpPartId } from "@/lib/pump3d-data";
+import { ModelPicker } from "@/components/app/ModelPicker";
+import { ModelSlot } from "@/components/app/ModelSlot";
+import { isModelRef, useModel } from "@/lib/model-catalog";
+import { materials } from "@/lib/rdop";
+import { type PumpPartId } from "@/lib/pump3d-data";
 import type { PumpConditionSnapshot } from "@/lib/pump3d-scene";
 import { useAppState, useMachine } from "@/lib/store";
 import { pickTab, tabSearch } from "@/lib/tabs";
@@ -35,7 +39,10 @@ import { cn } from "@/lib/utils";
 const TABS = ["despiece", "cascada", "ficha", "prediccion"] as const;
 
 export const Route = createFileRoute("/despiece")({
-  validateSearch: tabSearch,
+  validateSearch: (search: Record<string, unknown>) => ({
+    ...tabSearch(search),
+    ...(isModelRef(search["equipo"]) ? { equipo: search["equipo"] } : {}),
+  }),
   head: () => ({
     meta: [
       { title: "Despiece y Cascada · PetroTwin" },
@@ -56,8 +63,8 @@ export const Route = createFileRoute("/despiece")({
 });
 
 // Las lecturas de la simulación solo deben actualizar los medidores.
-function createConditionFeed() {
-  let snapshot: PumpConditionSnapshot = { vib: 7.6, tempBearing: 80, tempMotor: 82 };
+function createConditionFeed(motor: boolean) {
+  let snapshot: PumpConditionSnapshot = { vib: motor ? 1.7 : 7.6, tempBearing: 80, tempMotor: 82 };
   const listeners = new Set<() => void>();
   return {
     read: () => snapshot,
@@ -83,6 +90,61 @@ function LiveFaultMeters({
 }
 
 function Despiece() {
+  const { equipo, tab: requestedTab } = Route.useSearch();
+  const { setMachineId } = useAppState();
+  const m = useMachine();
+  const navigate = Route.useNavigate();
+  const driveRef = useRef({ running: true, rpm: 3500 });
+  const requested = machines.find((machine) => machine.ref === equipo);
+  useEffect(() => {
+    if (requested && m.id !== requested.id) setMachineId(requested.id);
+  }, [requested, m.id, setMachineId]);
+  const tab = pickTab(requestedTab, TABS);
+  return (
+    <div>
+      <div className="px-4 pt-4 sm:px-6">
+        <ModelPicker active />
+      </div>
+      {requested && m.id !== requested.id ? (
+        <p className="p-6" role="status">
+          Abriendo {requested.name}…
+        </p>
+      ) : isModelRef(m.ref) ? (
+        <ModelInspection key={m.id} driveRef={driveRef} />
+      ) : (
+        <div className="p-6">
+          <h1 className="mb-4 text-xl font-semibold">{m.name}</h1>
+          <SubTabs
+            value={tab}
+            onChange={(next) => navigate({ search: { tab: next } })}
+            tabs={[
+              { id: "despiece", label: "Despiece" },
+              { id: "cascada", label: "Cascada de Dependencias" },
+              { id: "ficha", label: "Ficha Técnica" },
+              { id: "prediccion", label: "Predicción" },
+            ]}
+          />
+          <div className="mt-5 grid gap-5 lg:grid-cols-[2fr_1fr]">
+            {tab === "despiece" && <ModelSlot machine={m.name} />}
+            {tab === "cascada" && <Cascade m={m} />}
+            {tab === "ficha" && <Ficha m={m} />}
+            {tab === "prediccion" && <Prediccion m={m} />}
+            <aside>
+              <LossCounter perHour={m.lossPerHour} />
+            </aside>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ModelInspection({
+  driveRef,
+}: {
+  driveRef: React.RefObject<{ running: boolean; rpm: number }>;
+}) {
+  const model = useModel();
   const tab = pickTab(Route.useSearch().tab, TABS);
   const navigate = Route.useNavigate();
   const m = useMachine();
@@ -92,19 +154,19 @@ function Despiece() {
   const [focusRequest, setFocusRequest] = useState<{ partId: PumpPartId; seq: number } | null>(
     null,
   );
-  const [condition] = useState(createConditionFeed);
+  const [condition] = useState(() => createConditionFeed(model.ref === "ACT-012"));
   const [reportModalOpen, setReportModalOpen] = useState(false);
-  const [reportDefaultPart, setReportDefaultPart] = useState<PumpPartId>(FAULT_PART);
+  const [reportDefaultPart, setReportDefaultPart] = useState<PumpPartId>(model.primary);
   const [reportsListOpen, setReportsListOpen] = useState(false);
   const [createdFolio, setCreatedFolio] = useState<string | null>(null);
 
-  const selectedInfo = selectedPartId ? PUMP_PART_INFO[selectedPartId] : null;
+  const selectedInfo = selectedPartId ? model.info[selectedPartId] : null;
 
   const focusPartInViewer = (partId: PumpPartId) => {
     setSelectedPartId(partId);
     setFocusRequest((prev) => ({ partId, seq: (prev?.seq ?? 0) + 1 }));
     if (tab !== "despiece") {
-      navigate({ search: { tab: "despiece" } });
+      navigate({ search: { tab: "despiece", equipo: model.ref } });
     }
   };
 
@@ -143,7 +205,7 @@ function Despiece() {
       <div className="px-6">
         <SubTabs
           value={tab}
-          onChange={(t) => navigate({ search: { tab: t } })}
+          onChange={(t) => navigate({ search: { tab: t, equipo: model.ref } })}
           tabs={[
             { id: "despiece", label: "Despiece" },
             { id: "cascada", label: "Cascada de Dependencias" },
@@ -158,10 +220,11 @@ function Despiece() {
           <div className="grid items-start gap-5 lg:grid-cols-[1.55fr_1fr]">
             <div className="min-w-0 space-y-4">
               <Pump3DViewer
+                driveRef={driveRef}
                 selectedPartId={selectedPartId}
                 onSelectPart={setSelectedPartId}
                 focusRequest={focusRequest}
-                initialExploded={true}
+                initialExploded={model.ref === "BS-2950"}
                 height={470}
                 onConditionChange={condition.publish}
               />
@@ -172,11 +235,11 @@ function Despiece() {
             </div>
 
             <aside className="space-y-4">
-              <LossCounter perHour={m.lossPerHour} />
+              <EquipmentSummary m={m} />
               <LiveFaultMeters
                 condition={condition}
                 openReportsCount={openCount}
-                onFocusBearing={() => focusPartInViewer(FAULT_PART)}
+                onFocusBearing={() => focusPartInViewer(model.primary)}
                 onOpenReportModal={openReportFor}
                 onOpenReportsList={() => {
                   setCreatedFolio(null);
@@ -202,11 +265,11 @@ function Despiece() {
             {tab === "prediccion" && <Prediccion m={m} />}
           </div>
           <aside className="space-y-4">
-            <LossCounter perHour={m.lossPerHour} />
+            <EquipmentSummary m={m} />
             <LiveFaultMeters
               condition={condition}
               openReportsCount={openCount}
-              onFocusBearing={() => focusPartInViewer(FAULT_PART)}
+              onFocusBearing={() => focusPartInViewer(model.primary)}
               onOpenReportModal={openReportFor}
               onOpenReportsList={() => {
                 setCreatedFolio(null);
@@ -245,6 +308,48 @@ function Despiece() {
         onFocusPart={focusPartInViewer}
       />
     </div>
+  );
+}
+
+function EquipmentSummary({ m }: { m: Machine }) {
+  const material = materials.find((item) => item.id === m.spareRef);
+  if (!material?.series) return <LossCounter perHour={m.lossPerHour} />;
+  return (
+    <section className="rounded-lg border bg-card p-4">
+      <SectionTitle hint="Nov 2026 · Simulado">Inventario RDOP</SectionTitle>
+      <Link
+        to="/rdop"
+        search={{ tab: "materiales", material: material.id }}
+        className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline"
+      >
+        {material.id} · {material.name}
+        <ExternalLink className="size-3.5" />
+      </Link>
+      <dl className="mt-3 grid grid-cols-3 gap-2 text-xs text-muted-foreground">
+        <div>
+          <dt>En bodega</dt>
+          <dd className="mt-1 font-mono text-base font-semibold text-crit">
+            {material.series.stock.at(-1)} ud.
+          </dd>
+        </div>
+        <div>
+          <dt>En tránsito</dt>
+          <dd className="mt-1 font-mono text-base font-semibold text-foreground">
+            {material.series.transit.at(-1)} ud.
+          </dd>
+        </div>
+        <div>
+          <dt>Entrega</dt>
+          <dd className="mt-1 font-mono text-base font-semibold text-foreground">
+            {m.etaHours / 24} días
+          </dd>
+        </div>
+      </dl>
+      <p className="mt-2 text-xs text-muted-foreground">
+        Clase {material.group} · {m.supplier} · Asociación del catálogo sintético. Compatibilidad
+        con el equipo sin verificar.
+      </p>
+    </section>
   );
 }
 
@@ -379,37 +484,49 @@ function Cascade({ m }: { m: Machine }) {
 }
 
 function Ficha({ m }: { m: Machine }) {
-  const rows: [string, React.ReactNode][] = [
-    [
-      "Referencia",
-      <a
-        href={`https://www.google.com/search?q=${encodeURIComponent(m.ref)}`}
-        target="_blank"
-        rel="noreferrer"
-        className="inline-flex items-center gap-1 text-primary hover:underline"
-      >
-        {m.ref}
-        <ExternalLink className="size-3" />
-      </a>,
-    ],
-    ["Nombre", m.name],
-    ["Ubicación en planta", m.location],
-    ["Máquinas similares", `${m.similar} en flota`],
-    ["Estado", <HealthBadge value={m.health} />],
-    ["Último mantenimiento", m.lastMaintenance],
-    [
-      "Material de repuesto",
-      <span className="flex items-center gap-2">
-        <Link to="/inventario" className="text-primary hover:underline">
-          {m.spareRef}
-        </Link>
-        <HealthBadge health={m.spareStatus} />
-      </span>,
-    ],
-    ["Proveedor asignado", m.supplier],
-    ["Ubicación en bodega", m.warehouse],
-    ["Reposición / reparación", `${m.etaHours} h estimadas`],
-  ];
+  const material = materials.find((item) => item.id === m.spareRef);
+  const rows: [string, React.ReactNode][] = material
+    ? [
+        ["Activo", m.name],
+        ["Escenario", m.location],
+        ["Condición simulada", <HealthBadge value={m.health} />],
+        ...m.telemetry.map((t) => [t.label, t.value + " " + t.unit] as [string, string]),
+        ["Última inspección documental", m.lastMaintenance],
+        ["Material del catálogo RDOP", material.id + " · " + material.name],
+        ["Proveedor del catálogo", m.supplier],
+        ["Plazo de entrega", String(m.etaHours / 24) + " días"],
+      ]
+    : [
+        [
+          "Referencia",
+          <a
+            href={`https://www.google.com/search?q=${encodeURIComponent(m.ref)}`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-primary hover:underline"
+          >
+            {m.ref}
+            <ExternalLink className="size-3" />
+          </a>,
+        ],
+        ["Nombre", m.name],
+        ["Ubicación en planta", m.location],
+        ["Máquinas similares", `${m.similar} en flota`],
+        ["Estado", <HealthBadge value={m.health} />],
+        ["Último mantenimiento", m.lastMaintenance],
+        [
+          "Material de repuesto",
+          <span className="flex items-center gap-2">
+            <Link to="/inventario" className="text-primary hover:underline">
+              {m.spareRef}
+            </Link>
+            <HealthBadge health={m.spareStatus} />
+          </span>,
+        ],
+        ["Proveedor asignado", m.supplier],
+        ["Ubicación en bodega", m.warehouse],
+        ["Reposición / reparación", `${m.etaHours} h estimadas`],
+      ];
   return (
     <div className="rounded-lg border bg-card">
       {rows.map(([k, v]) => (
@@ -426,6 +543,42 @@ function Ficha({ m }: { m: Machine }) {
 }
 
 function Prediccion({ m }: { m: Machine }) {
+  const material = materials.find((item) => item.id === m.spareRef);
+  if (material?.series) {
+    const series = material.series;
+    const history = series.demand.slice(-12).map((demand, i) => ({
+      mes: ["Dic", "Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov"][i],
+      demanda: demand,
+      consumo: series.served.at(i - 12),
+    }));
+    return (
+      <section className="rounded-lg border bg-card p-5">
+        <SectionTitle hint={material.id}>Demanda y consumo de repuestos</SectionTitle>
+        <p className="mb-4 text-sm text-muted-foreground">
+          Diciembre de 2025 a noviembre de 2026 · Unidades · Datos sintéticos
+        </p>
+        <div className="h-52">
+          <ResponsiveContainer>
+            <BarChart data={history}>
+              <XAxis dataKey="mes" fontSize={11} />
+              <Tooltip />
+              <Bar dataKey="demanda" name="Demanda" fill="var(--primary)" />
+              <Bar dataKey="consumo" name="Consumo" fill="var(--ok)" />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+        <p className="mt-3 text-sm">
+          El historial de inventario permite analizar faltantes. Para este activo no hay una
+          estimación validada de horas hasta la falla.
+        </p>
+        <Button asChild variant="outline" className="mt-4">
+          <Link to="/rdop" search={{ tab: "materiales", material: material.id }}>
+            Ver histórico RDOP
+          </Link>
+        </Button>
+      </section>
+    );
+  }
   const months = ["E", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"];
   const data = m.monthlyConsumption.map((v, i) => ({ mes: months[i] ?? "", v }));
   const similar = machines.filter((x) => x.type === m.type && x.id !== m.id);

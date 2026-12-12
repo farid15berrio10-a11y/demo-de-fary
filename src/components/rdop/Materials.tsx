@@ -24,8 +24,8 @@ function csvUrl(rows: ReturnType<typeof monthly>) {
   return "data:text/csv;charset=utf-8," + encodeURIComponent("\uFEFF" + lines.join("\r\n"));
 }
 
-export function Materials() {
-  const [query, setQuery] = useState("");
+export function Materials({ initialQuery = "" }: { initialQuery?: string }) {
+  const [query, setQuery] = useState(initialQuery);
   const [group, setGroup] = useState("Todas");
   const [period, setPeriod] = useState<keyof typeof periods>("12");
   const selection = matchMaterials(query, group);

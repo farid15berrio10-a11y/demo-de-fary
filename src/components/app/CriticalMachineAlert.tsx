@@ -4,18 +4,20 @@ import { ArrowRight, Siren, Volume2, VolumeX, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { fmtMoney, machines } from "@/lib/data";
-import { FAULT_PART } from "@/lib/pump3d-data";
+import { isModelRef } from "@/lib/model-catalog";
 import { startCriticalAlertSound, type AlertAudioState } from "@/lib/alert-sound";
 import { useAppState, useMachine } from "@/lib/store";
 
 export function CriticalMachineAlert() {
   const m = useMachine();
-  const { plantId, setMachineId, setSelectedPartId } = useAppState();
+  const { plantId, setMachineId } = useAppState();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
-  const fleetCritical = machines.find((x) => x.plantId === plantId && x.health < 50);
-  // The independent RDOP simulation has no link to the plant's equipment.
+  const fleetCritical = machines.find(
+    (x) => x.plantId === plantId && x.health < 50 && (m.ref !== "ACT-012" || x.ref === "ACT-014"),
+  );
+  // Consultar inventario por sí solo no activa el sonido de planta.
   const inRdop = pathname === "/rdop";
   const alertMachine = m.health < 50 ? m : (fleetCritical ?? null);
 
@@ -51,10 +53,10 @@ export function CriticalMachineAlert() {
     setTriggered(true);
     setExpanded(false);
 
-    const isBS2950 = alertMachine.ref === "BS-2950";
+    const bearingFault = alertMachine.ref === "BS-2950" || alertMachine.ref === "ACT-014";
     toast.error(`ALERTA CRÍTICA: ${alertMachine.name} (${alertMachine.health}%)`, {
       id: "critical-machine-alert",
-      description: isBS2950
+      description: bearingFault
         ? "Falla simulada en rodamiento SKF 6206-2RS1 · Vibración y temperatura elevadas."
         : `${alertMachine.location} · Pérdida estimada ${fmtMoney(alertMachine.lossPerHour)}/h.`,
       duration: 8000,
@@ -62,16 +64,18 @@ export function CriticalMachineAlert() {
         label: "Ir a Despiece",
         onClick: () => {
           setMachineId(alertMachine.id);
-          if (isBS2950) setSelectedPartId(FAULT_PART);
-          navigate({ to: "/despiece" });
+          navigate({
+            to: "/despiece",
+            search: isModelRef(alertMachine.ref) ? { equipo: alertMachine.ref } : {},
+          });
         },
       },
     });
-  }, [inRdop, alertMachine, navigate, setMachineId, setSelectedPartId]);
+  }, [inRdop, alertMachine, navigate, setMachineId]);
 
   if (!hasAlert || !alertMachine) return null;
 
-  const isBS2950 = alertMachine.ref === "BS-2950";
+  const bearingFault = alertMachine.ref === "BS-2950" || alertMachine.ref === "ACT-014";
   const alreadyInDespiece = pathname.startsWith("/despiece");
   const inDashboard = pathname === "/dashboard";
   const soundControl =
@@ -128,8 +132,10 @@ export function CriticalMachineAlert() {
 
   const handleGoToDespiece = () => {
     setMachineId(alertMachine.id);
-    if (isBS2950) setSelectedPartId(FAULT_PART);
-    navigate({ to: "/despiece" });
+    navigate({
+      to: "/despiece",
+      search: isModelRef(alertMachine.ref) ? { equipo: alertMachine.ref } : {},
+    });
   };
 
   return (
@@ -149,17 +155,18 @@ export function CriticalMachineAlert() {
                 ALERTA CRÍTICA DE MÁQUINA
               </span>
               <span className="font-mono text-xs font-semibold text-crit">
-                Salud {alertMachine.health}% · −{fmtMoney(alertMachine.lossPerHour)}/h
+                Salud {alertMachine.health}%
+                {alertMachine.lossPerHour > 0 && <> · −{fmtMoney(alertMachine.lossPerHour)}/h</>}
               </span>
               <span className="font-mono text-xs text-muted-foreground">
                 {alertMachine.location}
               </span>
             </div>
             <div className="mt-1 text-base font-bold tracking-tight text-foreground sm:text-lg">
-              {alertMachine.name} ({alertMachine.ref}) presenta falla activa
+              {alertMachine.name} presenta falla activa
             </div>
             <p className="text-xs text-muted-foreground sm:text-sm">
-              {isBS2950
+              {bearingFault
                 ? "Rodamiento del eje (SKF 6206-2RS1) en condición crítica simulada: vibración ≈ 7,6 mm/s y temperatura ≈ 80 °C."
                 : `Componente crítico detectado en ${alertMachine.name}. Requiere inspección inmediata en Despiece y Cascada.`}
             </p>
@@ -168,7 +175,7 @@ export function CriticalMachineAlert() {
 
         <div className="flex flex-wrap items-center gap-2">
           {soundControl}
-          {!alreadyInDespiece && (
+          {(!alreadyInDespiece || m.id !== alertMachine.id) && (
             <Button type="button" size="sm" variant="destructive" onClick={handleGoToDespiece}>
               Ir a Despiece y Cascada <ArrowRight className="size-3.5" />
             </Button>

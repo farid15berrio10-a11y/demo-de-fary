@@ -15,7 +15,10 @@ const tabs = [
   { id: "validacion", label: "Validación" },
 ];
 export const Route = createFileRoute("/rdop")({
-  validateSearch: tabSearch,
+  validateSearch: (s: Record<string, unknown>) => ({
+    ...tabSearch(s),
+    ...(typeof s["material"] === "string" ? { material: s["material"] } : {}),
+  }),
   head: () => ({
     meta: [
       { title: "Inventarios RDOP · PetroTwin" },
@@ -30,6 +33,7 @@ export const Route = createFileRoute("/rdop")({
 });
 
 function Rdop() {
+  const material = Route.useSearch().material ?? "";
   const tab = pickTab(
     Route.useSearch().tab,
     tabs.map((t) => t.id),
@@ -67,7 +71,7 @@ function Rdop() {
               <Comparison />
             </>
           )}
-          {tab === "materiales" && <Materials />}
+          {tab === "materiales" && <Materials key={material} initialQuery={material} />}
           {tab === "oportunidades" && <Opportunities />}
           {tab === "validacion" && <Validation />}
         </div>

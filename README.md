@@ -1,6 +1,22 @@
 # PetroTwin · Inventarios RDOP
 
-Abre **Inventarios RDOP** desde Inicio, Inventario y Bodega o Dashboard Ejecutivo. El módulo usa la [corrida pública del reto de bodegas](https://github.com/GreisonCastilla/estuario_hackaton_econova/releases/tag/results-20261211-220123-0a91f12) y el [informe en Word](public/Informe_RDOP.docx). Los datos del reto son 100 % sintéticos y se mantienen separados de las máquinas de la demo.
+Abre **Inventarios RDOP** desde Inicio, Inventario y Bodega o Dashboard Ejecutivo. El módulo usa la [corrida pública del reto de bodegas](https://github.com/GreisonCastilla/estuario_hackaton_econova/releases/tag/results-20261211-220123-0a91f12) y el [informe en Word](public/Informe_RDOP.docx). Los datos del reto son 100 % sintéticos. El visor ACT enlaza los materiales del catálogo sin alterar los cálculos de RDOP.
+
+## Modelos 3D
+
+En Inicio, Explorador de Planta o Despiece y Cascada, elige un equipo en **Modelos 3D**. El visor requiere WebGL 2. La aplicación incluye Three.js y las geometrías de los modelos.
+
+| Acceso directo | Equipo y simulación | Catálogo |
+| --- | --- | --- |
+| `/despiece?equipo=BS-2950` | Bomba original de 13 piezas | Inventario de planta |
+| `/despiece?equipo=ACT-014` | Bomba de 10 piezas con alerta de rodamiento | MAT-014 · 114 días |
+| `/despiece?equipo=ACT-012` | Motor de 6 piezas sin falla activa | MAT-012 · 163 días |
+
+Los dos modelos ACT comparten la marcha y la velocidad simuladas del conjunto mientras alternas entre ellos en Despiece. Cada equipo tiene su propio historial local de reportes y evidencias. Los reportes originales de la BS-2950 conservan su clave de almacenamiento. Los enlaces al catálogo muestran el histórico sintético del material. El Excel vincula MAT-012, descrito como cartucho de bomba, al motor ACT-012. Esta asociación de inventario no demuestra compatibilidad mecánica.
+
+Se adaptaron las geometrías, las fichas y los controles de [model-3d, versión a6a2ef3](https://github.com/farid15berrio10-a11y/model-3d/tree/a6a2ef3e6f47484f98fe02684ee536cacd8aba07) con su [licencia MIT](public/model-3d-LICENSE.txt). La ubicación en Planta A, la salud y las relaciones del conjunto son simuladas. Los precios enlazados son referencias del proyecto de origen.
+
+## Vistas de inventario
 
 | Vista | Contenido |
 | --- | --- |

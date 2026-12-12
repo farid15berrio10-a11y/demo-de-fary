@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Maximize2, Minimize2 } from "lucide-react";
-import { FAULT_PART, type PumpPartId } from "@/lib/pump3d-data";
+import { useModel } from "@/lib/model-catalog";
+import { type PumpPartId } from "@/lib/pump3d-data";
 import type { PumpConditionSnapshot, PumpSceneController } from "@/lib/pump3d-scene";
 import { cn } from "@/lib/utils";
 
 export interface Pump3DViewerProps {
+  driveRef: React.RefObject<{ running: boolean; rpm: number }>;
   selectedPartId: PumpPartId | null;
   onSelectPart?: (id: PumpPartId | null) => void;
   focusRequest?: { partId: PumpPartId; seq: number } | null;
@@ -15,6 +17,7 @@ export interface Pump3DViewerProps {
 }
 
 export function Pump3DViewer({
+  driveRef,
   selectedPartId,
   onSelectPart,
   focusRequest,
@@ -23,6 +26,14 @@ export function Pump3DViewer({
   onConditionChange,
   className,
 }: Pump3DViewerProps) {
+  const model = useModel();
+  const motor = model.ref === "ACT-012";
+  const [drive, setDrive] = useState(driveRef.current);
+  function changeDrive(running: boolean, rpm: number) {
+    driveRef.current = { running, rpm };
+    setDrive(driveRef.current);
+    controllerRef.current?.setDrive(running, rpm);
+  }
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const labelsHostRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<PumpSceneController | null>(null);
@@ -52,9 +63,10 @@ export function Pump3DViewer({
         if (!active) return;
         try {
           ctrl = mountPump3DScene({
+            modelRef: model.ref,
             container,
             labelsContainer,
-            initialPartId: selectedPartId ?? FAULT_PART,
+            initialPartId: selectedPartId,
             initialExploded,
             initialXray: true,
             initialLabels: true,
@@ -65,6 +77,8 @@ export function Pump3DViewer({
             },
           });
           controllerRef.current = ctrl;
+          if (model.ref !== "BS-2950")
+            ctrl.setDrive(driveRef.current.running, driveRef.current.rpm);
         } catch (err) {
           if (active) {
             setWebglError(
@@ -89,13 +103,13 @@ export function Pump3DViewer({
   }, []);
 
   useEffect(() => {
-    controllerRef.current?.selectPart(selectedPartId, { focus: false });
-  }, [selectedPartId]);
+    if (ready) controllerRef.current?.selectPart(selectedPartId, { focus: false });
+  }, [selectedPartId, ready]);
 
   useEffect(() => {
-    if (!focusRequest) return;
+    if (!focusRequest || !ready || focusRequest.partId !== selectedPartId) return;
     controllerRef.current?.selectPart(focusRequest.partId, { focus: true });
-  }, [focusRequest]);
+  }, [focusRequest, ready, selectedPartId]);
 
   const toggleExplode = () => {
     const next = !exploded;
@@ -115,9 +129,9 @@ export function Pump3DViewer({
     controllerRef.current?.setShowLabels(next);
   };
 
-  const focusBearing = () => {
-    onSelectRef.current?.(FAULT_PART);
-    controllerRef.current?.selectPart(FAULT_PART, { focus: true });
+  const focusPrimary = () => {
+    onSelectRef.current?.(model.primary);
+    controllerRef.current?.selectPart(model.primary, { focus: true });
   };
 
   const viewGeneral = () => {
@@ -125,106 +139,147 @@ export function Pump3DViewer({
   };
 
   return (
-    <div
-      style={{ height: expanded ? "76vh" : height }}
-      className={cn("relative w-full overflow-hidden rounded-lg border bg-card", className)}
-    >
+    <div className="space-y-2">
       <div
-        ref={canvasHostRef}
-        className="h-full w-full cursor-grab active:cursor-grabbing"
-        aria-label="Modelo 3D interactivo de la Bomba BS-2950"
-      />
-      <div
-        ref={labelsHostRef}
-        className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
-        aria-hidden="true"
-      />
-
-      <button
-        type="button"
-        onClick={() => setExpanded((v) => !v)}
-        title={expanded ? "Restaurar altura" : "Ampliar modelo 3D"}
-        className="absolute top-3 right-3 z-20 inline-flex items-center gap-1 rounded-md border bg-background/90 px-2.5 py-1 text-[11px] font-medium text-foreground shadow-sm backdrop-blur transition-colors hover:bg-muted"
+        style={{ height: expanded ? "76vh" : height }}
+        className={cn("relative w-full overflow-hidden rounded-lg border bg-card", className)}
       >
-        {expanded ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
-        <span className="hidden sm:inline">{expanded ? "Reducir" : "Ampliar"}</span>
-      </button>
+        <div
+          ref={canvasHostRef}
+          className="h-full w-full cursor-grab active:cursor-grabbing"
+          aria-label={`Modelo 3D interactivo · ${motor ? "Motor" : "Bomba"} ${model.ref}`}
+        />
+        <div
+          ref={labelsHostRef}
+          className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
+          aria-hidden="true"
+        />
 
-      {/* Únicamente botones de control del modelo 3D */}
-      <div className="pointer-events-auto absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-full border bg-background/90 px-3 py-1.5 text-xs shadow-sm backdrop-blur">
         <button
           type="button"
-          onClick={viewGeneral}
-          className="rounded-full border bg-card px-2.5 py-1 text-[11px] font-semibold text-foreground transition-colors hover:bg-muted"
+          onClick={() => setExpanded((v) => !v)}
+          title={expanded ? "Restaurar altura" : "Ampliar modelo 3D"}
+          className="absolute top-3 right-3 z-20 inline-flex items-center gap-1 rounded-md border bg-background/90 px-2.5 py-1 text-[11px] font-medium text-foreground shadow-sm backdrop-blur transition-colors hover:bg-muted"
         >
-          General
+          {expanded ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+          <span className="hidden sm:inline">{expanded ? "Reducir" : "Ampliar"}</span>
         </button>
-        <button
-          type="button"
-          onClick={focusBearing}
-          className="rounded-full border border-crit/50 bg-crit/10 px-2.5 py-1 text-[11px] font-semibold text-crit transition-colors hover:bg-crit/20"
-        >
-          Rodamiento
-        </button>
-        <button
-          type="button"
-          onClick={toggleExplode}
-          aria-pressed={exploded}
-          className={cn(
-            "rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors",
-            exploded
-              ? "border-primary bg-primary text-primary-foreground"
-              : "bg-card text-foreground hover:bg-muted",
-          )}
-        >
-          Explotada
-        </button>
-        <span className="hidden h-4 w-px bg-border sm:inline-block" aria-hidden="true" />
-        <button
-          type="button"
-          onClick={toggleXray}
-          aria-pressed={xray}
-          className={cn(
-            "rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors",
-            xray
-              ? "border-primary bg-primary text-primary-foreground"
-              : "bg-card text-foreground hover:bg-muted",
-          )}
-        >
-          Rayos X
-        </button>
-        <button
-          type="button"
-          onClick={toggleLabels}
-          aria-pressed={showLabels}
-          className={cn(
-            "rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors",
-            showLabels
-              ? "border-primary bg-primary text-primary-foreground"
-              : "bg-card text-foreground hover:bg-muted",
-          )}
-        >
-          Etiquetas
-        </button>
-      </div>
 
-      {!ready && !webglError && (
-        <div className="absolute inset-0 z-30 grid place-items-center bg-card/80">
-          <div className="text-center">
-            <div className="mx-auto size-7 animate-spin rounded-full border-2 border-primary/25 border-t-primary" />
-            <div className="mt-2 text-xs font-medium text-muted-foreground">
-              Cargando modelo 3D…
+        {/* Únicamente botones de control del modelo 3D */}
+        <div className="pointer-events-auto absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-full border bg-background/90 px-3 py-1.5 text-xs shadow-sm backdrop-blur">
+          <button
+            type="button"
+            onClick={viewGeneral}
+            className="rounded-full border bg-card px-2.5 py-1 text-[11px] font-semibold text-foreground transition-colors hover:bg-muted"
+          >
+            General
+          </button>
+          <button
+            type="button"
+            onClick={focusPrimary}
+            className={cn(
+              "rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors",
+              motor
+                ? "border-primary/50 bg-primary/10 text-primary hover:bg-primary/20"
+                : "border-crit/50 bg-crit/10 text-crit hover:bg-crit/20",
+            )}
+          >
+            {motor ? "Motor" : "Rodamiento"}
+          </button>
+          <button
+            type="button"
+            onClick={toggleExplode}
+            aria-pressed={exploded}
+            className={cn(
+              "rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors",
+              exploded
+                ? "border-primary bg-primary text-primary-foreground"
+                : "bg-card text-foreground hover:bg-muted",
+            )}
+          >
+            Explotada
+          </button>
+          <span className="hidden h-4 w-px bg-border sm:inline-block" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={toggleXray}
+            aria-pressed={xray}
+            className={cn(
+              "rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors",
+              xray
+                ? "border-primary bg-primary text-primary-foreground"
+                : "bg-card text-foreground hover:bg-muted",
+            )}
+          >
+            Rayos X
+          </button>
+          <button
+            type="button"
+            onClick={toggleLabels}
+            aria-pressed={showLabels}
+            className={cn(
+              "rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors",
+              showLabels
+                ? "border-primary bg-primary text-primary-foreground"
+                : "bg-card text-foreground hover:bg-muted",
+            )}
+          >
+            Etiquetas
+          </button>
+        </div>
+
+        {!ready && !webglError && (
+          <div className="absolute inset-0 z-30 grid place-items-center bg-card/80">
+            <div className="text-center">
+              <div className="mx-auto size-7 animate-spin rounded-full border-2 border-primary/25 border-t-primary" />
+              <div className="mt-2 text-xs font-medium text-muted-foreground">
+                Cargando modelo 3D…
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {webglError && (
-        <div className="absolute inset-0 z-30 grid place-items-center bg-card/95 p-6 text-center">
-          <div className="max-w-sm rounded-lg border bg-background p-4 text-xs">
-            <div className="font-semibold text-crit">No se pudo renderizar el modelo 3D</div>
-            <p className="mt-1 text-muted-foreground">{webglError}</p>
+        {webglError && (
+          <div className="absolute inset-0 z-30 grid place-items-center bg-card/95 p-6 text-center">
+            <div className="max-w-sm rounded-lg border bg-background p-4 text-xs">
+              <div className="font-semibold text-crit">No se pudo renderizar el modelo 3D</div>
+              <p className="mt-1 text-muted-foreground">{webglError}</p>
+            </div>
           </div>
+        )}
+      </div>
+      {model.ref !== "BS-2950" && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-3 text-xs">
+          <span className="font-medium text-muted-foreground">Simulación ACT</span>
+          <button
+            type="button"
+            aria-pressed={drive.running}
+            onClick={() => changeDrive(!drive.running, drive.rpm || model.rpm)}
+            className={cn(
+              "rounded-full border px-3 py-1.5 font-semibold",
+              drive.running ? "border-ok/40 bg-ok/10 text-ok" : "bg-muted",
+            )}
+          >
+            {drive.running ? "⏻ En marcha" : "⏻ Apagado"}
+          </button>
+          <label className="flex min-w-40 flex-1 items-center gap-3">
+            <input
+              type="range"
+              aria-label="Velocidad simulada"
+              min={0}
+              max={3600}
+              step={50}
+              value={drive.rpm}
+              onChange={(event) => {
+                const rpm = event.currentTarget.valueAsNumber;
+                changeDrive(rpm > 0, rpm);
+              }}
+              className="w-full min-w-16 accent-primary"
+            />
+            <span className="shrink-0 font-mono tabular-nums">
+              {drive.running ? drive.rpm : 0} rpm
+            </span>
+          </label>
         </div>
       )}
     </div>

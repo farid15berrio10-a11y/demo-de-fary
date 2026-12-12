@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { FAULT_PART, NOMINAL_PUMP, type PumpPartId } from "./pump3d-data";
+import { models, type ModelRef } from "./model-catalog";
+import { FAULT_PART, type PumpPartId } from "./pump3d-data";
 
 export interface PumpConditionSnapshot {
   vib: number;
@@ -11,6 +12,7 @@ export interface PumpConditionSnapshot {
 }
 
 export interface PumpSceneOptions {
+  modelRef?: ModelRef;
   container: HTMLElement;
   labelsContainer: HTMLElement;
   initialPartId?: PumpPartId | null;
@@ -27,6 +29,7 @@ export interface PumpSceneController {
   focusPart: (id: PumpPartId) => void;
   flyToView: (view: "general" | "explosion") => void;
   setExploded: (exploded: boolean) => void;
+  setDrive: (running: boolean, rpm: number) => void;
   setXray: (xray: boolean) => void;
   setShowLabels: (show: boolean) => void;
   dispose: () => void;
@@ -34,25 +37,54 @@ export interface PumpSceneController {
 
 const CY = 1.6;
 
-const VIEWS: Record<
+type CameraViews = Record<
   "general" | "explosion",
   readonly [readonly [number, number, number], readonly [number, number, number]]
-> = {
-  general: [
-    [8.0, 4.8, 9.2],
-    [0.2, 1.5, 0],
-  ],
-  explosion: [
-    [12.0, 6.8, 15.5],
-    [1.2, 1.6, 0],
-  ],
+>;
+
+// Encuadres de model-3d, adaptados al visor integrado.
+const CAMERAS: Record<ModelRef, CameraViews> = {
+  "ACT-014": {
+    general: [
+      [-0.8, 3.4, 8.4],
+      [-1.35, 1.55, 0],
+    ],
+    explosion: [
+      [-1.4, 4.8, 10.5],
+      [-1.7, 1.6, 0],
+    ],
+  },
+  "ACT-012": {
+    general: [
+      [2.5, 3.1, 7.6],
+      [2.45, 1.5, 0],
+    ],
+    explosion: [
+      [3.4, 5, 12.5],
+      [3.4, 1.6, 0],
+    ],
+  },
+  "BS-2950": {
+    general: [
+      [8.0, 4.8, 9.2],
+      [0.2, 1.5, 0],
+    ],
+    explosion: [
+      [12.0, 6.8, 15.5],
+      [1.2, 1.6, 0],
+    ],
+  },
 };
 
 export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController {
+  const model = models[options.modelRef ?? "BS-2950"];
+  const VIEWS = CAMERAS[model.ref];
+  const motorOnly = model.ref === "ACT-012";
+  const pumpOnly = model.ref === "ACT-014";
   const {
     container,
     labelsContainer,
-    initialPartId = FAULT_PART,
+    initialPartId = model.primary,
     initialExploded = false,
     initialXray = true,
     initialLabels = true,
@@ -67,6 +99,12 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   const scene = new THREE.Scene();
 
   const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
+  function updateProjection() {
+    camera.aspect = width / height;
+    camera.zoom = Math.min(1, camera.aspect / (pumpOnly ? 1.14 : motorOnly ? 0.85 : 1.25));
+    camera.updateProjectionMatrix();
+  }
+  updateProjection();
   const startView = initialExploded ? VIEWS.explosion : VIEWS.general;
   camera.position.set(startView[0][0], startView[0][1], startView[0][2]);
 
@@ -199,7 +237,7 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
     return t;
   }
 
-  function nameplateTexture() {
+  function nameplateTexture(title: string, line1: string, line2: string, line3: string) {
     const c = document.createElement("canvas");
     c.width = 512;
     c.height = 256;
@@ -213,14 +251,14 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
       x.textAlign = "center";
       x.fillStyle = "#e2e8f0";
       x.font = "bold 44px system-ui, sans-serif";
-      x.fillText("BOMBA BS-2950", 256, 72);
+      x.fillText(title, 256, 72);
       x.font = "32px system-ui, sans-serif";
       x.fillStyle = "#7dd3fc";
-      x.fillText("18,5 kW · 2950 rpm", 256, 128);
+      x.fillText(line1, 256, 128);
       x.fillStyle = "#cbd5e1";
       x.font = "28px system-ui, sans-serif";
-      x.fillText("Q 125 m³/h   H 45 m", 256, 178);
-      x.fillText("IP55 · 50 Hz · 400 V", 256, 222);
+      x.fillText(line2, 256, 178);
+      x.fillText(line3, 256, 222);
     }
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
@@ -310,7 +348,7 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
 
   /* ================= SUCCIÓN ================= */
   const suctionGroup = makeAssembly([-2.0, 0, 0]);
-  {
+  if (!motorOnly) {
     addMesh(suctionGroup, cylX(0.42, 0.42, 0.85), MAT.blue, -2.75, CY, 0, "succion");
     addMesh(suctionGroup, cylX(0.64, 0.64, 0.12), MAT.steelDark, -3.2, CY, 0, "succion");
     boltCircleX(suctionGroup, -3.28, 0.52, 8, MAT.steel, "succion");
@@ -331,7 +369,7 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
 
   /* ================= CARCASA VOLUTA ================= */
   const casingGroup = makeAssembly([-1.35, 0, 0]);
-  {
+  if (!motorOnly) {
     addMesh(casingGroup, cylX(1.05, 1.05, 0.95, 48), MAT.casing, -1.9, CY, 0, "carcasa");
     const ringGeo = new THREE.TorusGeometry(0.88, 0.13, 14, 48);
     ringGeo.rotateY(Math.PI / 2);
@@ -360,11 +398,36 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
       addMesh(casingGroup, cylY(0.05, 0.05, 0.14, 6), MAT.steel, -1.68, 0.5, zs * 0.55, "carcasa");
     }
     addMesh(casingGroup, cylY(0.07, 0.07, 0.16, 6), MAT.steel, -2.3, CY + 1.02, 0.3, "carcasa");
+    if (pumpOnly) {
+      addMesh(
+        casingGroup,
+        new THREE.BoxGeometry(1.02, 0.54, 0.05),
+        MAT.steelDark,
+        -1.9,
+        CY - 0.28,
+        1,
+        "carcasa",
+      );
+      const plate = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.96, 0.48),
+        std(0xffffff, 0.4, 0.5, {
+          map: nameplateTexture(
+            "BOMBA ACT-014",
+            "Q 125 m³/h · H 45 m",
+            "DN80 × DN50 · PN16",
+            "COD. ACT-014",
+          ),
+        }),
+      );
+      plate.position.set(-1.9, CY - 0.28, 1.035);
+      plate.userData["partId"] = "carcasa";
+      casingGroup.add(plate);
+    }
   }
 
   /* ================= DESCARGA ================= */
   const dischargeGroup = makeAssembly([0, 1.0, 0]);
-  {
+  if (!motorOnly) {
     addMesh(dischargeGroup, cylY(0.55, 0.42, 0.55), MAT.blue, -1.45, 2.55, 0, "descarga");
     addMesh(dischargeGroup, cylY(0.38, 0.38, 0.7), MAT.blue, -1.45, 3.05, 0, "descarga");
     addMesh(dischargeGroup, cylY(0.6, 0.6, 0.12), MAT.steelDark, -1.45, 3.45, 0, "descarga");
@@ -388,7 +451,7 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   const impellerRot = new THREE.Group();
   impellerAssembly.add(impellerRot);
   rotatingAssemblies.push(impellerRot);
-  {
+  if (!motorOnly) {
     addMesh(impellerRot, cylX(0.82, 0.82, 0.09), MAT.bronze, -1.68, 0, 0, "rodete");
     for (let i = 0; i < 6; i++) {
       const pivot = new THREE.Group();
@@ -428,7 +491,7 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
 
   /* ================= SELLO MECÁNICO ================= */
   const sealGroup = makeAssembly([-0.1, 0, 0]);
-  {
+  if (!motorOnly) {
     addMesh(sealGroup, cylX(0.4, 0.4, 0.22), MAT.steelDark, -1.28, CY, 0, "sello");
     addMesh(sealGroup, cylX(0.29, 0.29, 0.3), MAT.castIron, -1.08, CY, 0, "sello");
     boltCircleX(sealGroup, -1.36, 0.33, 4, MAT.steel, "sello", 0.04, 0.16);
@@ -437,7 +500,7 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
 
   /* ================= RODAMIENTO ================= */
   const bearingGroup = makeAssembly([0.8, 0, 0]);
-  {
+  if (!motorOnly) {
     addMesh(bearingGroup, cylX(0.48, 0.48, 1.05, 40), MAT.castIron, -0.32, CY, 0, "rodamiento");
     addMesh(bearingGroup, cylX(0.53, 0.53, 0.08), MAT.steelDark, -0.82, CY, 0, "rodamiento");
     addMesh(bearingGroup, cylX(0.53, 0.53, 0.08), MAT.steelDark, 0.18, CY, 0, "rodamiento");
@@ -492,27 +555,39 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   couplingAssembly.add(couplingRot);
   rotatingAssemblies.push(couplingRot);
   {
-    addMesh(couplingRot, cylX(0.13, 0.13, 2.1), MAT.steel, 0.05, 0, 0, "eje");
-    addMesh(couplingRot, cylX(0.34, 0.34, 0.18), MAT.steelDark, 0.58, 0, 0, "acople");
-    addMesh(couplingRot, cylX(0.27, 0.27, 0.24), MAT.orange, 0.82, 0, 0, "acople");
-    addMesh(couplingRot, cylX(0.34, 0.34, 0.18), MAT.steelDark, 1.08, 0, 0, "acople");
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
+    if (!motorOnly) {
       addMesh(
         couplingRot,
-        cylX(0.04, 0.04, 0.72, 10),
+        cylX(0.13, 0.13, pumpOnly ? 1.65 : 2.1),
         MAT.steel,
-        0.83,
-        Math.cos(a) * 0.24,
-        Math.sin(a) * 0.24,
-        "acople",
+        pumpOnly ? -0.175 : 0.05,
+        0,
+        0,
+        "eje",
       );
+      addMesh(couplingRot, cylX(0.34, 0.34, 0.18), MAT.steelDark, 0.58, 0, 0, "acople");
     }
+    addMesh(couplingRot, cylX(0.27, 0.27, 0.24), MAT.orange, 0.82, 0, 0, "acople");
+    if (!pumpOnly)
+      addMesh(couplingRot, cylX(0.34, 0.34, 0.18), MAT.steelDark, 1.08, 0, 0, "acople");
+    if (!pumpOnly)
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        addMesh(
+          couplingRot,
+          cylX(0.04, 0.04, 0.72, 10),
+          MAT.steel,
+          0.83,
+          Math.cos(a) * 0.24,
+          Math.sin(a) * 0.24,
+          "acople",
+        );
+      }
   }
 
   /* ================= PROTECCIÓN DEL ACOPLE ================= */
   const guardGroup = makeAssembly([0, 0.85, 0]);
-  {
+  if (!motorOnly) {
     const shellGeo = new THREE.CylinderGeometry(0.52, 0.52, 1.3, 28, 1, true, 0, Math.PI);
     shellGeo.rotateZ(Math.PI / 2);
     const shell = addMesh(guardGroup, shellGeo, MAT.yellow, 0.83, CY, 0, "guardia");
@@ -534,7 +609,7 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
 
   /* ================= MOTOR ================= */
   const motorGroup = makeAssembly([2.0, 0, 0]);
-  {
+  if (!pumpOnly) {
     addMesh(motorGroup, cylX(0.92, 0.92, 2.15, 48), MAT.blue, 2.55, CY, 0, "motor");
     addMesh(motorGroup, cylX(0.78, 0.88, 0.35, 40), MAT.blueDark, 1.32, CY, 0, "motor");
     addMesh(motorGroup, cylX(0.92, 0.72, 0.4, 40), MAT.blueDark, 3.72, CY, 0, "motor");
@@ -586,7 +661,26 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
       0,
       "motor",
     );
-    const plateTex = nameplateTexture();
+    if (motorOnly) {
+      addMesh(motorGroup, cylX(0.34, 0.34, 0.1, 32), MAT.steelDark, 1.13, CY, 0, "motor");
+      const cover = new THREE.TorusGeometry(0.3, 0.045, 10, 36);
+      cover.rotateY(Math.PI / 2);
+      addMesh(motorGroup, cover, MAT.steel, 1.07, CY, 0, "motor");
+      addMesh(motorGroup, cylX(0.18, 0.18, 0.12, 24), MAT.black, 1.05, CY, 0, "motor");
+    }
+    const plateTex = motorOnly
+      ? nameplateTexture(
+          "MOTOR ACT-012",
+          "18,5 kW · 3500 rpm",
+          "400 V · IP55 · 60 Hz",
+          "COD. ACT-012",
+        )
+      : nameplateTexture(
+          "BOMBA BS-2950",
+          "18,5 kW · 2950 rpm",
+          "Q 125 m³/h   H 45 m",
+          "IP55 · 50 Hz · 400 V",
+        );
     const plate = new THREE.Mesh(
       new THREE.PlaneGeometry(1.15, 0.57),
       new THREE.MeshStandardMaterial({ map: plateTex, roughness: 0.4, metalness: 0.5 }),
@@ -601,8 +695,11 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   const fanRot = new THREE.Group();
   fanAssembly.add(fanRot);
   rotatingAssemblies.push(fanRot);
-  {
-    addMesh(fanRot, cylX(0.13, 0.13, 1.1), MAT.steel, 1.25, 0, 0, "eje");
+  if (!pumpOnly) {
+    if (motorOnly)
+      addMesh(fanRot, new THREE.BoxGeometry(0.55, 0.07, 0.16), MAT.steelDark, 0.88, 0.17, 0, "eje");
+    const shaftRadius = motorOnly ? 0.16 : 0.13;
+    addMesh(fanRot, cylX(shaftRadius, shaftRadius, 1.1), MAT.steel, 1.25, 0, 0, "eje");
     addMesh(fanRot, cylX(0.22, 0.22, 0.28), MAT.steelDark, 3.82, 0, 0, "ventilador");
     for (let i = 0; i < 7; i++) {
       const pivot = new THREE.Group();
@@ -623,7 +720,7 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   }
 
   const fanCoverGroup = makeAssembly([2.95, 0, 0]);
-  {
+  if (!pumpOnly) {
     addMesh(
       fanCoverGroup,
       cylX(0.99, 0.99, 0.62, 44, true),
@@ -657,7 +754,7 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
 
   /* ================= CAJA DE TERMINALES ================= */
   const terminalGroup = makeAssembly([2.0, 0.75, 0]);
-  {
+  if (!pumpOnly) {
     addMesh(
       terminalGroup,
       new THREE.BoxGeometry(1.15, 0.5, 0.85),
@@ -718,15 +815,34 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   /* ================= BANCADA / BASE ================= */
   const baseGroup = makeAssembly([0, 0, 0]);
   {
-    addMesh(baseGroup, new THREE.BoxGeometry(8.4, 0.22, 2.3), MAT.steelDark, 0.3, 0.24, 0, "base");
-    addMesh(baseGroup, new THREE.BoxGeometry(8.1, 0.06, 2.0), MAT.castIron, 0.3, 0.38, 0, "base");
+    const length = pumpOnly ? 5.3 : motorOnly ? 3.5 : 8.4;
+    const cx = pumpOnly ? -1.55 : motorOnly ? 2.75 : 0.3;
+    const pads = pumpOnly ? [-3.9, 0.7] : motorOnly ? [1.3, 4.2] : [-3.6, 4.2];
+    addMesh(
+      baseGroup,
+      new THREE.BoxGeometry(length, 0.22, 2.3),
+      MAT.steelDark,
+      cx,
+      0.24,
+      0,
+      "base",
+    );
+    addMesh(
+      baseGroup,
+      new THREE.BoxGeometry(length - 0.3, 0.06, 2.0),
+      MAT.castIron,
+      cx,
+      0.38,
+      0,
+      "base",
+    );
     const hazard = new THREE.MeshStandardMaterial({
       map: hazardTexture(),
       roughness: 0.6,
       metalness: 0.2,
     });
-    addMesh(baseGroup, new THREE.BoxGeometry(8.4, 0.16, 0.03), hazard, 0.3, 0.24, 1.16, "base");
-    for (const px of [-3.6, 4.2]) {
+    addMesh(baseGroup, new THREE.BoxGeometry(length, 0.16, 0.03), hazard, cx, 0.24, 1.16, "base");
+    for (const px of pads) {
       for (const pz of [-0.95, 0.95]) {
         addMesh(baseGroup, cylY(0.22, 0.26, 0.14, 20), MAT.black, px, 0.07, pz, "base");
       }
@@ -863,7 +979,7 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
     },
     {
       id: "carcasa",
-      text: "Carcasa voluta",
+      text: pumpOnly ? "Bomba ACT-014" : "Carcasa voluta",
       obj: casingGroup,
       off: new THREE.Vector3(-1.9, CY + 1.2, 0.2),
     },
@@ -891,7 +1007,12 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
       obj: couplingAssembly,
       off: new THREE.Vector3(0.83, 0.62, 0.3),
     },
-    { id: "motor", text: "Motor", obj: motorGroup, off: new THREE.Vector3(2.55, CY + 0.4, 1.02) },
+    {
+      id: "motor",
+      text: motorOnly ? "Motor ACT-012" : "Motor",
+      obj: motorGroup,
+      off: new THREE.Vector3(2.55, CY + 0.4, 1.02),
+    },
     {
       id: "terminal",
       text: "Caja de terminales",
@@ -904,11 +1025,17 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
       obj: fanCoverGroup,
       off: new THREE.Vector3(4.3, CY + 0.95, 0),
     },
-    { id: "base", text: "Bancada", obj: baseGroup, off: new THREE.Vector3(3.9, 0.35, 1.15) },
+    {
+      id: "base",
+      text: "Bancada",
+      obj: baseGroup,
+      off: new THREE.Vector3(pumpOnly ? -3.6 : 3.9, 0.35, 1.15),
+    },
   ];
 
   labelsContainer.innerHTML = "";
   for (const l of LABELS) {
+    if (!partMeshes.has(l.id)) continue;
     const el = document.createElement("button");
     el.type = "button";
     el.className = `pump3d-label${l.id === FAULT_PART ? " is-fault" : ""}`;
@@ -941,12 +1068,12 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   // ---------- Estado ----------
   const state = {
     on: true,
-    rpmTargetManual: NOMINAL_PUMP.rpm,
+    rpmTargetManual: model.rpm,
     rpmActual: 0,
     explode: initialExploded ? 1 : 0,
     explodeTarget: initialExploded ? 1 : 0,
-    showFlow: true,
-    faultLevel: 1,
+    showFlow: !motorOnly,
+    faultLevel: motorOnly ? 0 : 1,
     vib: 0,
     tempMotor: 24,
     tempBearing: 24,
@@ -1013,6 +1140,7 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   }
 
   function selectPart(id: PumpPartId | null, opts: { focus?: boolean; notify?: boolean } = {}) {
+    if (id && !partMeshes.has(id)) return;
     selectedId = id;
     selectionHelper.visible = selectedId !== null;
     for (const l of LABELS) l.el?.classList.toggle("is-active", l.id === selectedId);
@@ -1028,11 +1156,12 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
   }
 
   function setXray(on: boolean) {
-    if (MAT.casing.transparent === on) return;
-    MAT.casing.transparent = on;
-    MAT.casing.opacity = on ? 0.28 : 1;
-    MAT.casing.depthWrite = !on;
-    MAT.casing.needsUpdate = true;
+    const casing = motorOnly ? MAT.blue : MAT.casing;
+    if (casing.transparent === on) return;
+    casing.transparent = on;
+    casing.opacity = on ? 0.28 : 1;
+    casing.depthWrite = !on;
+    casing.needsUpdate = true;
   }
 
   // ---------- Interacción con puntero ----------
@@ -1083,8 +1212,7 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
       if (w === width && h === height) continue;
       width = w;
       height = h;
-      camera.aspect = width / height;
-      camera.updateProjectionMatrix();
+      updateProjection();
       renderer.setSize(width, height);
     }
   });
@@ -1102,14 +1230,16 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
 
   // ---------- Condición simulada ----------
   function updateCondition(dt: number) {
-    const r = state.rpmActual / NOMINAL_PUMP.rpm;
+    const r = state.rpmActual / model.rpm;
     const fault = state.faultLevel;
     const flicker = fault * Math.abs(Math.sin(performance.now() * 0.02)) * 1.3;
-    state.vib =
-      0.4 + 1.7 * r * r + fault * 5.4 + flicker + (state.rpmActual > 50 ? Math.random() * 0.15 : 0);
+    const noise = state.rpmActual > 50 ? Math.random() : 0;
+    state.vib = motorOnly
+      ? 0.5 + 1.2 * r * r + noise * 0.12
+      : 0.4 + 1.7 * r * r + fault * 5.4 + flicker + noise * 0.15;
     if (state.rpmActual < 60) state.vib *= state.rpmActual / 60;
     const tempTargetM = 24 + 58 * Math.min(1.25, Math.pow(r, 3));
-    const tempTargetB = 24 + 26 * r * r + fault * 30;
+    const tempTargetB = 24 + 26 * r * r + fault * 30 * Math.min(1, r * 2);
     state.tempMotor += (tempTargetM - state.tempMotor) * Math.min(1, dt * 0.06);
     state.tempBearing += (tempTargetB - state.tempBearing) * Math.min(1, dt * 0.08);
 
@@ -1146,7 +1276,7 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
     state.rpmActual += (target - state.rpmActual) * (1 - Math.exp(-dt / 0.75));
     if (Math.abs(target - state.rpmActual) < 0.5) state.rpmActual = target;
 
-    const r = state.rpmActual / NOMINAL_PUMP.rpm;
+    const r = state.rpmActual / model.rpm;
     state.angle += r * 15 * dt;
     for (const g of rotatingAssemblies) g.rotation.x = state.angle;
 
@@ -1177,7 +1307,7 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
 
     const pulse = (Math.sin(t * 4.2) + 1) / 2;
     for (const material of faultMaterials.values()) {
-      material.emissiveIntensity = 0.12 + pulse * 1.5;
+      material.emissiveIntensity = (0.12 + pulse * 1.5) * (0.35 + 0.65 * Math.min(1, r));
     }
 
     if (Math.abs(state.explode - state.explodeTarget) > 0.0005) {
@@ -1225,6 +1355,10 @@ export function mountPump3DScene(options: PumpSceneOptions): PumpSceneController
       state.explodeTarget = exploded ? 1 : 0;
       if (exploded) flyTo(VIEWS.explosion[0], VIEWS.explosion[1]);
       else flyTo(VIEWS.general[0], VIEWS.general[1]);
+    },
+    setDrive(running, rpm) {
+      state.on = running;
+      state.rpmTargetManual = THREE.MathUtils.clamp(rpm, 0, 3600);
     },
     setXray,
     setShowLabels(show) {

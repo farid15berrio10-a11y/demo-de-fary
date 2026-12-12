@@ -1,3 +1,4 @@
+import { useModel } from "@/lib/model-catalog";
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { FileText, Paperclip, Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -19,12 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  FAULT_PART,
-  PUMP_PART_INFO,
-  PUMP_PARTS_ORDER,
   REPORT_FLOW,
-  REPORT_STORAGE_KEY,
-  SEED_FAULT_REPORTS,
   type FaultEvidence,
   type FaultReport,
   type FaultReportStatus,
@@ -61,32 +57,38 @@ function readAsDataURL(file: File): Promise<string> {
   });
 }
 
-export function useFaultReports() {
-  const [reports, setReports] = useState<FaultReport[]>(SEED_FAULT_REPORTS);
-  const [hydrated, setHydrated] = useState(false);
+// Solo se consulta en el cliente. Conserva los cambios al alternar modelos si el
+// navegador bloquea el almacenamiento local o si las evidencias agotan la cuota.
+const sessionReports = new Map<string, FaultReport[]>();
 
+export function useFaultReports() {
+  const { storageKey, reports: seed } = useModel();
+  const [reports, setReports] = useState<FaultReport[]>(seed);
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(REPORT_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) setReports(parsed);
-      } else {
-        localStorage.setItem(REPORT_STORAGE_KEY, JSON.stringify(SEED_FAULT_REPORTS));
-      }
-    } catch {
-      // Fallback en memoria si localStorage no está disponible.
+    const cached = sessionReports.get(storageKey);
+    if (cached) {
+      setReports(cached);
+      return;
     }
-    setHydrated(true);
-  }, []);
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      const parsed = raw ? JSON.parse(raw) : seed;
+      setReports(Array.isArray(parsed) ? parsed : seed);
+    } catch {
+      setReports(seed);
+    }
+  }, [storageKey, seed]);
 
   const persist = (next: FaultReport[]) => {
     setReports(next);
-    if (!hydrated) return;
     try {
-      localStorage.setItem(REPORT_STORAGE_KEY, JSON.stringify(next));
+      window.localStorage.setItem(storageKey, JSON.stringify(next));
+      sessionReports.delete(storageKey);
     } catch {
-      toast.warning("No se pudo guardar en almacenamiento local (cuota llena).");
+      sessionReports.set(storageKey, next);
+      toast.warning(
+        "Almacenamiento local no disponible. Los cambios se conservarán hasta que recargues la página.",
+      );
     }
   };
 
@@ -174,6 +176,7 @@ export function CreateFaultReportDialog({
     evidencias: FaultEvidence[];
   }) => FaultReport;
 }) {
+  const model = useModel();
   const [pieza, setPieza] = useState<PumpPartId>(defaultPartId);
   const [tipo, setTipo] = useState("Vibración anómala");
   const [prioridad, setPrioridad] = useState("Alta");
@@ -185,7 +188,7 @@ export function CreateFaultReportDialog({
 
   useEffect(() => {
     if (open) {
-      setPieza(defaultPartId || FAULT_PART);
+      setPieza(defaultPartId);
       setEvidencias([]);
       setEvidenceMsg("");
     }
@@ -250,7 +253,7 @@ export function CreateFaultReportDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Reportar falla</DialogTitle>
+          <DialogTitle>Reportar falla · {model.ref}</DialogTitle>
           <DialogDescription>
             El reporte y las evidencias se guardan en este navegador (almacenamiento local). Las
             imágenes/PDF de hasta 1,5 MB se conservan como vista previa; los demás archivos quedan
@@ -267,9 +270,9 @@ export function CreateFaultReportDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {PUMP_PARTS_ORDER.map((id) => (
+                {model.parts.map((id) => (
                   <SelectItem key={id} value={id}>
-                    {PUMP_PART_INFO[id].title}
+                    {model.info[id].title}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -415,6 +418,7 @@ export function FaultReportsListDialog({
   onDelete: (folio: string) => void;
   onFocusPart: (partId: PumpPartId) => void;
 }) {
+  const model = useModel();
   const [query, setQuery] = useState("");
   const [estado, setEstado] = useState("Todos");
   const [selectedFolio, setSelectedFolio] = useState<string | null>(initialFolio ?? null);
@@ -430,10 +434,10 @@ export function FaultReportsListDialog({
     return reports.filter((r) => {
       if (estado !== "Todos" && r.estado !== estado) return false;
       if (!q) return true;
-      const partTitle = PUMP_PART_INFO[r.pieza]?.title ?? r.pieza;
+      const partTitle = model.info[r.pieza]?.title ?? r.pieza;
       return `${r.folio} ${partTitle} ${r.descripcion} ${r.tipo}`.toLowerCase().includes(q);
     });
-  }, [reports, query, estado]);
+  }, [reports, query, estado, model]);
 
   const selected = filtered.find((r) => r.folio === selectedFolio) ?? filtered[0] ?? null;
   const nextStatus = useMemo(() => {
@@ -446,7 +450,7 @@ export function FaultReportsListDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
         <DialogHeader>
-          <DialogTitle>Consultar reportes de falla</DialogTitle>
+          <DialogTitle>Consultar reportes de falla · {model.ref}</DialogTitle>
           <DialogDescription>
             Gestión administrativa local: avanza el estado del reporte o enfoca la pieza en el
             modelo 3D. Los reportes marcados «Simulado (demo)» son ejemplos ficticios.
@@ -501,7 +505,7 @@ export function FaultReportsListDialog({
                   </span>
                 </div>
                 <div className="mt-1 truncate text-xs font-medium">
-                  {PUMP_PART_INFO[r.pieza]?.title ?? r.pieza}
+                  {model.info[r.pieza]?.title ?? r.pieza}
                 </div>
                 <div className="mt-0.5 text-[11px] text-muted-foreground">
                   {r.tipo} · Prioridad {r.prioridad}
@@ -520,7 +524,7 @@ export function FaultReportsListDialog({
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="font-semibold">
-                    {selected.folio} — {PUMP_PART_INFO[selected.pieza]?.title ?? selected.pieza}
+                    {selected.folio} — {model.info[selected.pieza]?.title ?? selected.pieza}
                   </h4>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span
