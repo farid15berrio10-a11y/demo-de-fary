@@ -1,68 +1,75 @@
-let sharedAudioCtx: AudioContext | null = null;
-let muted = false;
+export type AlertAudioState = "playing" | "waiting" | "unavailable";
 
-function getAudioContext(): AudioContext | null {
-  if (typeof window === "undefined") return null;
-  const Ctx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!Ctx) return null;
-  if (!sharedAudioCtx) {
-    sharedAudioCtx = new Ctx();
-  }
-  return sharedAudioCtx;
-}
+const tones = [
+  { start: 0, duration: 0.16, frequency: 880 },
+  { start: 0.2, duration: 0.16, frequency: 660 },
+  { start: 0.4, duration: 0.16, frequency: 880 },
+  { start: 0.6, duration: 0.24, frequency: 660 },
+];
 
-export function isAlertSoundMuted() {
-  return muted;
-}
-
-export function setAlertSoundMuted(next: boolean) {
-  muted = next;
-}
-
-/**
- * Emite una secuencia corta de alarma industrial mediante Web Audio API.
- * Devuelve true si pudo reproducirse de inmediato; false si el navegador
- * requiere interacción previa del usuario para desbloquear el audio.
- */
-export async function playCriticalAlertSound(): Promise<boolean> {
-  if (muted) return false;
-  const ctx = getAudioContext();
-  if (!ctx) return false;
-
-  if (ctx.state === "suspended") {
-    try {
-      await ctx.resume();
-    } catch {
-      return false;
+// One complete cycle, including a short pause. Fade the edges to avoid clicks.
+function alarmBuffer(ctx: AudioContext) {
+  const rate = ctx.sampleRate;
+  const buffer = ctx.createBuffer(1, Math.round(rate * 1.15), rate);
+  const samples = buffer.getChannelData(0);
+  for (const { start, duration, frequency } of tones) {
+    const offset = Math.round(start * rate);
+    for (let i = 0; i < duration * rate; i++) {
+      const time = i / rate;
+      const envelope = Math.min(1, time / 0.015, (duration - time) / 0.035);
+      samples[offset + i] = 0.42 * envelope * Math.sin(2 * Math.PI * frequency * time);
     }
   }
-  if (ctx.state !== "running") return false;
+  return buffer;
+}
 
-  const now = ctx.currentTime;
-  const pattern: { start: number; dur: number; freq: number }[] = [
-    { start: 0, dur: 0.14, freq: 880 },
-    { start: 0.18, dur: 0.14, freq: 660 },
-    { start: 0.38, dur: 0.14, freq: 880 },
-    { start: 0.56, dur: 0.22, freq: 660 },
-  ];
-
-  for (const step of pattern) {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "triangle";
-    osc.frequency.setValueAtTime(step.freq, now + step.start);
-
-    gain.gain.setValueAtTime(0.0001, now + step.start);
-    gain.gain.exponentialRampToValueAtTime(0.14, now + step.start + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + step.start + step.dur);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now + step.start);
-    osc.stop(now + step.start + step.dur + 0.02);
+// The audio engine loops the buffer even when the browser throttles JavaScript timers.
+export function startCriticalAlertSound(onState: (state: AlertAudioState) => void) {
+  const Ctx =
+    window.AudioContext ??
+    (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctx) {
+    onState("unavailable");
+    return;
   }
 
-  return true;
+  let context: AudioContext | undefined;
+  try {
+    const ctx = new Ctx();
+    context = ctx;
+    const source = ctx.createBufferSource();
+    source.buffer = alarmBuffer(ctx);
+    source.loop = true;
+    source.connect(ctx.destination);
+    source.start();
+
+    // A suspended context can leave resume() pending until a trusted user gesture.
+    // Queue only one source and never start a second one from an async callback.
+    const resume = () => {
+      if (ctx.state !== "running" && ctx.state !== "closed") {
+        void ctx.resume().catch(() => {});
+      }
+    };
+    const update = () => {
+      onState(ctx.state === "running" ? "playing" : "waiting");
+    };
+    ctx.onstatechange = update;
+    update();
+    if (navigator.userActivation?.isActive) resume();
+    window.addEventListener("click", resume);
+    window.addEventListener("keydown", resume);
+
+    return () => {
+      window.removeEventListener("click", resume);
+      window.removeEventListener("keydown", resume);
+      ctx.onstatechange = null;
+      source.stop();
+      source.disconnect();
+      void ctx.close().catch(() => {});
+    };
+  } catch {
+    void context?.close().catch(() => {});
+    onState("unavailable");
+    return;
+  }
 }

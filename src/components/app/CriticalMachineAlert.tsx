@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArrowRight, BellRing, Siren, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowRight, Siren, Volume2, VolumeX, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { fmtMoney, machines } from "@/lib/data";
 import { FAULT_PART } from "@/lib/pump3d-data";
-import { isAlertSoundMuted, playCriticalAlertSound, setAlertSoundMuted } from "@/lib/alert-sound";
+import { startCriticalAlertSound, type AlertAudioState } from "@/lib/alert-sound";
 import { useAppState, useMachine } from "@/lib/store";
 
 export function CriticalMachineAlert() {
@@ -20,18 +20,36 @@ export function CriticalMachineAlert() {
   const alertMachine = m.health < 50 ? m : (fleetCritical ?? null);
 
   const [dismissedId, setDismissedId] = useState<string | null>(null);
-  const [muted, setMuted] = useState(() => isAlertSoundMuted());
+  const [muted, setMuted] = useState(false);
+  const [audioState, setAudioState] = useState<AlertAudioState>("waiting");
+  const [expanded, setExpanded] = useState(false);
+  const [triggered, setTriggered] = useState(false);
   const lastNotifiedRef = useRef<string | null>(null);
 
+  // Keep a previously triggered plant alarm audible during navigation. RDOP alone
+  // does not trigger an equipment alert when opened directly.
+  const hasAlert = !!alertMachine && (!inRdop || triggered);
   useEffect(() => {
+    if (!hasAlert || muted) return;
+    return startCriticalAlertSound(setAudioState);
+  }, [hasAlert, muted]);
+
+  useEffect(() => {
+    if (!alertMachine) {
+      lastNotifiedRef.current = null;
+      setTriggered(false);
+      toast.dismiss("critical-machine-alert");
+      return;
+    }
     if (inRdop) {
       toast.dismiss("critical-machine-alert");
       return;
     }
-    if (!alertMachine) return;
     if (lastNotifiedRef.current === alertMachine.id) return;
     lastNotifiedRef.current = alertMachine.id;
     setDismissedId(null);
+    setTriggered(true);
+    setExpanded(false);
 
     const isBS2950 = alertMachine.ref === "BS-2950";
     toast.error(`ALERTA CRÍTICA: ${alertMachine.name} (${alertMachine.health}%)`, {
@@ -49,41 +67,64 @@ export function CriticalMachineAlert() {
         },
       },
     });
-
-    let cleanupUnlock: (() => void) | undefined;
-    playCriticalAlertSound().then((played) => {
-      if (played || typeof window === "undefined") return;
-      const unlock = () => {
-        void playCriticalAlertSound();
-        window.removeEventListener("pointerdown", unlock);
-        window.removeEventListener("keydown", unlock);
-      };
-      window.addEventListener("pointerdown", unlock, { once: true });
-      window.addEventListener("keydown", unlock, { once: true });
-      cleanupUnlock = () => {
-        window.removeEventListener("pointerdown", unlock);
-        window.removeEventListener("keydown", unlock);
-      };
-    });
-
-    return () => {
-      cleanupUnlock?.();
-    };
   }, [inRdop, alertMachine, navigate, setMachineId, setSelectedPartId]);
 
-  if (inRdop || !alertMachine || dismissedId === alertMachine.id) return null;
+  if (!hasAlert || !alertMachine) return null;
 
   const isBS2950 = alertMachine.ref === "BS-2950";
   const alreadyInDespiece = pathname.startsWith("/despiece");
+  const inDashboard = pathname === "/dashboard";
+  const soundControl =
+    audioState === "unavailable" ? (
+      <span role="status" className="text-xs">
+        Audio no disponible
+      </span>
+    ) : (
+      <div className="flex flex-wrap items-center gap-2">
+        {!muted && audioState === "waiting" && (
+          <span role="status" className="text-xs">
+            Toca la página para iniciar el audio
+          </span>
+        )}
+        <Button
+          type="button"
+          size="sm"
+          variant={muted ? "outline" : "default"}
+          onClick={() => setMuted((value) => !value)}
+          aria-pressed={!muted}
+          title={muted ? "Activar sonido de alertas" : "Silenciar sonido de alertas"}
+        >
+          {muted ? <VolumeX /> : <Volume2 />}
+          {muted ? "Silenciado" : "Sonido activo"}
+        </Button>
+      </div>
+    );
 
-  const handleToggleMute = () => {
-    const next = !muted;
-    setAlertSoundMuted(next);
-    setMuted(next);
-    if (!next) {
-      void playCriticalAlertSound();
-    }
-  };
+  if (inRdop || dismissedId === alertMachine.id || (inDashboard && !expanded)) {
+    return (
+      <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-crit/25 bg-card px-4 py-2 text-xs sm:px-6">
+        <div className="flex flex-wrap items-center gap-2">
+          <strong className="text-crit">Alerta de planta simulada</strong>
+          <span>
+            {alertMachine.name} · Salud {alertMachine.health}%
+          </span>
+          {!inRdop && (
+            <button
+              type="button"
+              className="cursor-pointer underline"
+              onClick={() => {
+                setExpanded(true);
+                setDismissedId(null);
+              }}
+            >
+              Ver alerta
+            </button>
+          )}
+        </div>
+        {soundControl}
+      </div>
+    );
+  }
 
   const handleGoToDespiece = () => {
     setMachineId(alertMachine.id);
@@ -91,7 +132,7 @@ export function CriticalMachineAlert() {
     navigate({ to: "/despiece" });
   };
 
-  const banner = (
+  return (
     <div
       role="alert"
       aria-live="assertive"
@@ -126,25 +167,7 @@ export function CriticalMachineAlert() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => void playCriticalAlertSound()}
-            title="Reproducir sonido de alerta"
-          >
-            <BellRing className="size-3.5 text-crit" /> Sonar alerta
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={handleToggleMute}
-            title={muted ? "Activar sonido de alertas" : "Silenciar sonido de alertas"}
-          >
-            {muted ? <VolumeX className="size-3.5" /> : <Volume2 className="size-3.5" />}
-            {muted ? "Silenciado" : "Sonido activo"}
-          </Button>
+          {soundControl}
           {!alreadyInDespiece && (
             <Button type="button" size="sm" variant="destructive" onClick={handleGoToDespiece}>
               Ir a Despiece y Cascada <ArrowRight className="size-3.5" />
@@ -153,7 +176,8 @@ export function CriticalMachineAlert() {
           <button
             type="button"
             onClick={() => setDismissedId(alertMachine.id)}
-            aria-label="Ocultar alerta"
+            aria-label="Contraer alerta"
+            title="Contraer aviso sin cambiar el sonido"
             className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-crit/10 hover:text-crit"
           >
             <X className="size-4" />
@@ -161,16 +185,5 @@ export function CriticalMachineAlert() {
         </div>
       </div>
     </div>
-  );
-
-  if (pathname !== "/dashboard") return banner;
-  return (
-    <details className="border-b border-crit/25 bg-crit/5">
-      <summary className="cursor-pointer px-4 py-2 text-xs sm:px-6">
-        <strong className="text-crit">Alerta crítica simulada</strong> · {alertMachine.name} · Salud{" "}
-        {alertMachine.health}% <span className="ml-2 underline">Detalles y controles</span>
-      </summary>
-      {banner}
-    </details>
   );
 }
